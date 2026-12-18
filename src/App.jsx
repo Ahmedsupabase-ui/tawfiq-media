@@ -25,7 +25,7 @@ import { BRAND, CATEGORIES, COPY, NAVIGATION } from "./data/site.js";
 function BrandMark({ compact = false }) {
   return (
     <div className={`brand-lockup ${compact ? "brand-lockup--compact" : ""}`}>
-      <img src="https://raw.githubusercontent.com/Ahmedsupabase-ui/tawfiq-media/main/public/tawfiq-logo.webp" alt="التوفيق ميديا | TAWFIQ MEDIA" className="brand-image" />
+      <img src="/tawfiq-logo.webp" alt="التوفيق ميديا | TAWFIQ MEDIA" className="brand-image" />
     </div>
   );
 }
