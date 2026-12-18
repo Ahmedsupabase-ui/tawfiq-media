@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { SignIn, UserButton, useAuth, useUser } from "@clerk/react";
-import { ArrowLeft, CheckCircle2, CircleAlert, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CircleAlert, Copy, LoaderCircle, ShieldCheck } from "lucide-react";
 import "./admin.css";
 
 const API_BASE = (import.meta.env.VITE_TAWFIQ_API_URL || "https://tawfiq-media-api.tawfiq-media-news.workers.dev").replace(/\/$/, "");
@@ -40,16 +40,19 @@ function AdminPortalContent() {
   const [adminInitialized, setAdminInitialized] = useState(null);
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
-  const [setupCode, setSetupCode] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     fetch(`${API_BASE}/api/admin/status`)
       .then(readJson)
-      .then((data) => { if (!cancelled) setAdminInitialized(Boolean(data.initialized)); })
-      .catch(() => { if (!cancelled) setError("تعذر الاتصال بخادم توفيق ميديا. تحقق من اتصال API."); });
+      .then((data) => {
+        if (!cancelled) setAdminInitialized(Boolean(data.initialized));
+      })
+      .catch(() => {
+        if (!cancelled) setError("تعذر الاتصال بخادم توفيق ميديا. تحقق من عنوان API وإعدادات CORS.");
+      });
     return () => { cancelled = true; };
   }, []);
 
@@ -81,42 +84,26 @@ function AdminPortalContent() {
     else setProfile(null);
   }, [isLoaded, isSignedIn, refreshProfile]);
 
-  async function claimFirstAdmin(event) {
-    event.preventDefault();
-    setError("");
-    setBusy(true);
+  async function copyAccountId() {
+    if (!profile?.authUserId) return;
     try {
-      const token = await getToken();
-      const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress;
-      const displayName = user?.fullName || [user?.firstName, user?.lastName].filter(Boolean).join(" ") || email;
-      if (!token || !email) throw new Error("تعذر قراءة البريد الإلكتروني الموثق من حساب Clerk.");
-
-      const response = await fetch(`${API_BASE}/api/admin/claim-first-admin`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ setupCode: setupCode.trim(), email, displayName }),
-      });
-      const data = await readJson(response);
-      setAdminInitialized(true);
-      setProfile({ authenticated: true, setupRequired: false, user: data.user });
-      setSetupCode("");
-    } catch (err) {
-      const messages = {
-        invalid_setup_code: "رمز التهيئة غير صحيح أو سبق استخدامه.",
-        admin_already_initialized: "تم إنشاء المدير العام بالفعل. لا يمكن استخدام التهيئة الأولى مرة أخرى.",
-        unauthorized: "انتهت جلسة الدخول. سجل الدخول مجددًا.",
-      };
-      setError(messages[err.message] || err.message || "تعذر إنشاء حساب المدير العام.");
-    } finally {
-      setBusy(false);
+      await navigator.clipboard.writeText(profile.authUserId);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError("تعذر نسخ المعرّف. يمكنك تحديده ونسخه يدويًا.");
     }
   }
 
   if (!isLoaded || adminInitialized === null) {
-    return <div className="admin-loading"><LoaderCircle className="admin-spin" /> جارٍ تجهيز لوحة الإدارة…</div>;
+    return (
+      <div className="admin-loading" dir="rtl">
+        <LoaderCircle className="admin-spin" />
+        جارٍ تجهيز لوحة الإدارة…
+        {error && <StatusMessage kind="error">{error}</StatusMessage>}
+        {error && <button className="admin-secondary-button" onClick={() => window.location.reload()}>إعادة المحاولة</button>}
+      </div>
+    );
   }
 
   if (!isSignedIn) {
@@ -142,7 +129,7 @@ function AdminPortalContent() {
               },
             }}
           />
-          {adminInitialized && <small className="admin-note">إنشاء الحسابات الجديدة متوقف من هذه الصفحة. يضيف المدير العام أعضاء الفريق من داخل النظام.</small>}
+          {adminInitialized && <small className="admin-note">تم إنشاء المدير العام. الحسابات الجديدة لا تحصل على صلاحية تلقائية؛ يضيف المدير أعضاء الفريق من داخل النظام.</small>}
         </section>
       </main>
     );
@@ -160,32 +147,26 @@ function AdminPortalContent() {
   }
 
   if (profile.setupRequired && !adminInitialized) {
+    const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || "—";
     return (
       <main className="admin-auth-page" dir="rtl">
         <section className="admin-auth-card admin-setup-card">
           <div className="admin-brand-mark"><ShieldCheck /></div>
-          <span className="admin-kicker">INITIAL SETUP</span>
-          <h1>إنشاء المدير العام الأول</h1>
-          <p>هذا الإجراء متاح مرة واحدة فقط لتهيئة إدارة توفيق ميديا.</p>
-          <StatusMessage kind="info">الحساب الحالي موثق عبر البريد الإلكتروني. أدخل رمز التهيئة الذي تم إنشاؤه لحسابك.</StatusMessage>
-          <form onSubmit={claimFirstAdmin} className="admin-setup-form">
-            <label htmlFor="setup-code">رمز التهيئة لمرة واحدة</label>
-            <input
-              id="setup-code"
-              autoComplete="off"
-              spellCheck="false"
-              value={setupCode}
-              onChange={(event) => setSetupCode(event.target.value)}
-              placeholder="أدخل رمز التهيئة"
-              required
-              minLength={32}
-            />
-            {error && <StatusMessage kind="error">{error}</StatusMessage>}
-            <button type="submit" disabled={busy || setupCode.trim().length < 32}>
-              {busy ? <LoaderCircle className="admin-spin" size={17} /> : <ShieldCheck size={17} />}
-              تفعيل حساب المدير العام
-            </button>
-          </form>
+          <span className="admin-kicker">FIRST ADMINISTRATOR</span>
+          <h1>تم التحقق من حسابك</h1>
+          <p>الخطوة الأولى من المصادقة اكتملت. بقي اعتماد هذا الحساب كمدير عام من جهة إدارة قاعدة البيانات.</p>
+          <div className="admin-identity">
+            <span>البريد الموثق</span>
+            <strong dir="ltr">{email}</strong>
+          </div>
+          <div className="admin-identity">
+            <span>معرّف Clerk للحساب</span>
+            <code dir="ltr">{profile.authUserId}</code>
+          </div>
+          <button className="admin-secondary-button admin-copy-button" onClick={copyAccountId}>
+            <Copy size={16} /> {copied ? "تم النسخ" : "نسخ معرّف الحساب"}
+          </button>
+          <StatusMessage kind="info">أرسل معرّف الحساب والبريد الموثق في محادثة إعداد الموقع حتى نمنح هذا الحساب دور المدير العام. لا ترسل كلمة المرور أو أي رمز تحقق.</StatusMessage>
           <button className="admin-text-button" onClick={() => signOut()}>تسجيل الخروج</button>
         </section>
       </main>
