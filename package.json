@@ -1,7 +1,7 @@
 {
   "name": "tawfiq-media",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -9,6 +9,7 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
+    "@clerk/react": "^6.22.3",
     "@vitejs/plugin-react": "4.4.1",
     "autoprefixer": "10.4.21",
     "lucide-react": "0.468.0",
