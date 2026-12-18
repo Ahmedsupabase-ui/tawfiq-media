@@ -25,23 +25,7 @@ import { BRAND, CATEGORIES, COPY, NAVIGATION } from "./data/site.js";
 function BrandMark({ compact = false }) {
   return (
     <div className={`brand-lockup ${compact ? "brand-lockup--compact" : ""}`}>
-      <div className="brand-symbol" aria-hidden="true">
-        <svg viewBox="0 0 64 64" role="img">
-          <path d="M11 27A22 22 0 0 1 30 10" />
-          <path d="m23 5 9 4-7 8" />
-          <path d="M37 10a22 22 0 0 1 16 18" />
-          <path d="m59 21-5 9-7-7" />
-          <path d="M53 38a22 22 0 0 1-18 16" />
-          <path d="m42 60-9-5 8-7" />
-          <path d="M27 54A22 22 0 0 1 11 37" />
-          <path d="m5 43 5-9 8 7" />
-          <path className="brand-play" d="m28 22 17 10-17 10z" />
-        </svg>
-      </div>
-      <div className="brand-words">
-        <strong>التوفيق</strong>
-        <span>TAWFIQ MEDIA</span>
-      </div>
+      <img src="/tawfiq-logo.webp" alt="التوفيق ميديا | TAWFIQ MEDIA" className="brand-image" />
     </div>
   );
 }
@@ -167,8 +151,7 @@ function HomePage({ lang, copy, setPage }) {
           <div className="hero-glow" />
           <div className="hero-emblem">
             <BrandMark compact />
-            <span className="hero-emblem-caption">TAWFIQ MEDIA</span>
-          </div>
+            </div>
           <span className="art-label art-label-top">{rtl ? "خبر" : "INFO"}</span>
           <span className="art-label art-label-bottom">{rtl ? "صورة" : "IMAGE"}</span>
         </div>
