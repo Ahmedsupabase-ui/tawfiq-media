@@ -185,10 +185,70 @@ export default {
     }
 
 
-    const adminArticleId = url.pathname.startsWith("/api/admin/articles/")
-      ? url.pathname.split("/")[4]
-      : null;
-    const isArticleStatusPath = url.pathname.endsWith("/status");
+    const adminArticlePath = url.pathname.match(/^\/api\/admin\/articles\/([^/]+)$/);
+    const adminStatusPath = url.pathname.match(/^\/api\/admin\/articles\/([^/]+)\/status$/);
+    const adminArticleId = adminArticlePath
+      ? decodeURIComponent(adminArticlePath[1])
+      : (adminStatusPath ? decodeURIComponent(adminStatusPath[1]) : null);
+    const isArticleStatusPath = Boolean(adminStatusPath);
+
+
+    const publicArticlePath = url.pathname.match(/^\/api\/public\/articles(?:\/([^/]+))?$/);
+    if (publicArticlePath && request.method === "GET") {
+      const language = url.searchParams.get("language") === "fr" ? "fr" : "ar";
+      const slug = publicArticlePath[1] ? decodeURIComponent(publicArticlePath[1]) : null;
+      const categorySlug = url.searchParams.get("category");
+      if (slug) {
+        const article = await env.DB.prepare(
+          "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at," +
+          "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr," +
+          "COALESCE(selected.title,fallback.title) AS title," +
+          "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt," +
+          "COALESCE(selected.body,fallback.body) AS body," +
+          "COALESCE(selected.language,fallback.language) AS content_language " +
+          "FROM articles a LEFT JOIN categories c ON c.id=a.category_id " +
+          "LEFT JOIN article_translations selected ON selected.article_id=a.id AND selected.language=? " +
+          "LEFT JOIN article_translations fallback ON fallback.article_id=a.id AND fallback.language='ar' " +
+          "WHERE a.status='published' AND a.slug=? " +
+          "AND (selected.article_id IS NOT NULL OR fallback.article_id IS NOT NULL) LIMIT 1"
+        ).bind(language,slug).first();
+        if (!article) return json({error:"article_not_found"},404,corsOrigin);
+        return json({article},200,corsOrigin);
+      }
+      const rawLimit=Number.parseInt(url.searchParams.get("limit")||"30",10);
+      const limit=Number.isFinite(rawLimit)?Math.min(Math.max(rawLimit,1),50):30;
+      const categoryFilter=categorySlug?" AND c.slug = ?":"";
+      const sql=
+        "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,"+
+        "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr,"+
+        "COALESCE(selected.title,fallback.title) AS title,"+
+        "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt,"+
+        "COALESCE(selected.language,fallback.language) AS content_language "+
+        "FROM articles a LEFT JOIN categories c ON c.id=a.category_id "+
+        "LEFT JOIN article_translations selected ON selected.article_id=a.id AND selected.language=? "+
+        "LEFT JOIN article_translations fallback ON fallback.article_id=a.id AND fallback.language='ar' "+
+        "WHERE a.status='published' AND (selected.article_id IS NOT NULL OR fallback.article_id IS NOT NULL)"+
+        categoryFilter+
+        " ORDER BY a.is_breaking DESC,a.is_featured DESC,a.published_at DESC LIMIT ?";
+      const query=env.DB.prepare(sql);
+      const result=categorySlug?await query.bind(language,categorySlug,limit).all():await query.bind(language,limit).all();
+      return json({articles:result.results||[]},200,corsOrigin);
+    }
+
+    if (url.pathname === "/api/admin/article" && request.method === "GET") {
+      const staff = await authenticateStaff(request,env);
+      if (staff.error) return json({error:staff.error},staff.status,corsOrigin);
+      const id=url.searchParams.get("id");
+      if (!id) return json({error:"article_id_required"},400,corsOrigin);
+      const article=await env.DB.prepare(
+        "SELECT id,slug,status,category_id,is_breaking,is_featured FROM articles WHERE id=? LIMIT 1"
+      ).bind(id).first();
+      if (!article) return json({error:"article_not_found"},404,corsOrigin);
+      const translations=await env.DB.prepare(
+        "SELECT language,title,excerpt,body,seo_title,seo_description FROM article_translations WHERE article_id=? ORDER BY language"
+      ).bind(id).all();
+      return json({article,translations:translations.results||[]},200,corsOrigin);
+    }
 
     if (url.pathname === "/api/admin/categories" && request.method === "GET") {
       const staff = await authenticateStaff(request, env);
