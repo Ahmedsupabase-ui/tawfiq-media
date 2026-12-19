@@ -177,6 +177,73 @@ function isValidSlug(value) {
 
 
 
+
+function encodeBase64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function getFacebookEncryptionKey(env) {
+  if (!env.FACEBOOK_CREDENTIALS_ENCRYPTION_KEY) throw new Error("facebook_encryption_key_missing");
+  const raw = Uint8Array.from(atob(env.FACEBOOK_CREDENTIALS_ENCRYPTION_KEY), (character) => character.charCodeAt(0));
+  if (raw.length !== 32) throw new Error("facebook_encryption_key_invalid");
+  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+async function encryptFacebookCredential(env, value) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await getFacebookEncryptionKey(env);
+  const encrypted = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv }, key, new TextEncoder().encode(value)
+  );
+  return { cipher: encodeBase64Url(new Uint8Array(encrypted)), iv: encodeBase64Url(iv) };
+}
+
+async function decryptFacebookCredential(env, cipher, iv) {
+  if (!cipher || !iv) throw new Error("facebook_credential_missing");
+  const key = await getFacebookEncryptionKey(env);
+  const decrypted = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: decodeBase64Url(iv) }, key, decodeBase64Url(cipher)
+  );
+  return new TextDecoder().decode(decrypted);
+}
+
+async function facebookWebhookVerifyToken(env) {
+  const raw = Uint8Array.from(atob(env.FACEBOOK_CREDENTIALS_ENCRYPTION_KEY || ""), (character) => character.charCodeAt(0));
+  if (raw.length !== 32) throw new Error("facebook_encryption_key_invalid");
+  const key = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("tawfiq-media-facebook-webhook-verify")));
+  return encodeBase64Url(signature);
+}
+
+async function facebookGraph(env, path, params, method = "GET", accessToken = "") {
+  const version = cleanString(env.META_GRAPH_VERSION || "v27.0", 20);
+  const url = new URL("https://graph.facebook.com/" + version + "/" + path.replace(/^\/+/, ""));
+  const values = new URLSearchParams();
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value !== undefined && value !== null) values.set(key, String(value));
+  }
+  if (accessToken) values.set("access_token", accessToken);
+  const response = await fetch(
+    method === "GET" ? url.toString() + (values.size ? "?" + values.toString() : "") : url.toString(),
+    {
+      method,
+      headers: method === "GET" ? { Accept: "application/json" } : {
+        Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: method === "GET" ? undefined : values.toString()
+    }
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.error) {
+    const error = new Error("facebook_graph_request_failed");
+    error.metaCode = data.error?.code || null;
+    throw error;
+  }
+  return data;
+}
+
 function escapeFacebookHtml(value) {
   return String(value || "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -215,7 +282,7 @@ function safeFacebookPostUrl(value) {
   }
 }
 
-async function importFacebookPost(env, pageId, postId) {
+async function importFacebookPost(env, pageId, postId, pageAccessToken) {
   const reservation = await env.DB.prepare(
     "INSERT OR IGNORE INTO social_imports (id, platform, page_id, external_post_id, status) VALUES (?, 'facebook', ?, ?, 'processing')"
   ).bind(crypto.randomUUID(), pageId, postId).run();
@@ -238,7 +305,7 @@ async function importFacebookPost(env, pageId, postId) {
       "fields",
       "id,message,created_time,permalink_url,is_published,attachments{media_type,type,url}"
     );
-    graphUrl.searchParams.set("access_token", env.FACEBOOK_PAGE_ACCESS_TOKEN);
+    graphUrl.searchParams.set("access_token", pageAccessToken);
     const graphResponse = await fetch(graphUrl.toString(), {
       headers: { Accept: "application/json" }
     });
@@ -330,14 +397,138 @@ export default {
     }
     if (requestOrigin && !corsOrigin) return json({ error: "origin_not_allowed" }, 403);
 
+
+    if (url.pathname === "/api/admin/integrations/facebook/status" && request.method === "GET") {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const integration = await env.DB.prepare(
+        "SELECT page_id, page_name, status, connected_at, last_sync_at, updated_at, app_id FROM social_integrations WHERE platform='facebook' LIMIT 1"
+      ).first();
+      let verificationToken = "";
+      try { verificationToken = await facebookWebhookVerifyToken(env); } catch {}
+      return json({
+        configured: Boolean(integration?.app_id),
+        connected: integration?.status === "connected",
+        page: integration ? {
+          id: integration.page_id, name: integration.page_name,
+          connectedAt: integration.connected_at, lastSyncAt: integration.last_sync_at
+        } : null,
+        callbackUrl: "https://tawfiq-media.net/api/integrations/facebook/webhook",
+        verificationToken
+      }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/admin/integrations/facebook/configure" && request.method === "POST") {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const appId = cleanString(payload?.appId, 32);
+      const appSecret = cleanString(payload?.appSecret, 160);
+      if (!/^\d{5,24}$/.test(appId) || appSecret.length < 24 || appSecret.length > 160) {
+        return json({ error: "facebook_app_credentials_invalid" }, 400, corsOrigin);
+      }
+      try {
+        const encryptedSecret = await encryptFacebookCredential(env, appSecret);
+        await env.DB.prepare(
+          "INSERT INTO social_integrations (platform, app_id, app_secret_cipher, app_secret_iv, status) VALUES ('facebook', ?, ?, ?, 'not_connected') " +
+          "ON CONFLICT(platform) DO UPDATE SET app_id=excluded.app_id, app_secret_cipher=excluded.app_secret_cipher, app_secret_iv=excluded.app_secret_iv, updated_at=CURRENT_TIMESTAMP"
+        ).bind(appId, encryptedSecret.cipher, encryptedSecret.iv).run();
+        return json({ ok: true }, 200, corsOrigin);
+      } catch {
+        return json({ error: "facebook_credentials_save_failed" }, 500, corsOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/admin/integrations/facebook/connect" && request.method === "POST") {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const credentials = await env.DB.prepare(
+        "SELECT app_id FROM social_integrations WHERE platform='facebook' LIMIT 1"
+      ).first();
+      if (!credentials?.app_id) return json({ error: "facebook_app_not_configured" }, 400, corsOrigin);
+      const stateBytes = crypto.getRandomValues(new Uint8Array(32));
+      const state = encodeBase64Url(stateBytes);
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(state));
+      const stateHash = encodeBase64Url(new Uint8Array(hash));
+      await env.DB.prepare(
+        "INSERT INTO social_oauth_states (state_hash, actor_user_id, expires_at) VALUES (?, ?, datetime('now', '+10 minutes'))"
+      ).bind(stateHash, staff.user.id).run();
+      const redirectUri = "https://tawfiq-media.net/api/integrations/facebook/callback";
+      const oauthUrl = new URL("https://www.facebook.com/v27.0/dialog/oauth");
+      oauthUrl.searchParams.set("client_id", credentials.app_id);
+      oauthUrl.searchParams.set("redirect_uri", redirectUri);
+      oauthUrl.searchParams.set("response_type", "code");
+      oauthUrl.searchParams.set("state", state);
+      oauthUrl.searchParams.set("scope", "pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_metadata");
+      oauthUrl.searchParams.set("auth_type", "rerequest");
+      return json({ url: oauthUrl.toString() }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/integrations/facebook/callback" && request.method === "GET") {
+      const state = cleanString(url.searchParams.get("state"), 256);
+      const code = cleanString(url.searchParams.get("code"), 4096);
+      if (!state || !code) {
+        return Response.redirect("https://tawfiq-media.net/admin?facebook=authorization_failed", 302);
+      }
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(state));
+      const stateHash = encodeBase64Url(new Uint8Array(hash));
+      const oauthState = await env.DB.prepare(
+        "SELECT state_hash, actor_user_id FROM social_oauth_states WHERE state_hash=? AND expires_at > CURRENT_TIMESTAMP LIMIT 1"
+      ).bind(stateHash).first();
+      await env.DB.prepare("DELETE FROM social_oauth_states WHERE state_hash=?").bind(stateHash).run();
+      if (!oauthState) return Response.redirect("https://tawfiq-media.net/admin?facebook=authorization_expired", 302);
+
+      try {
+        const integration = await env.DB.prepare(
+          "SELECT app_id, app_secret_cipher, app_secret_iv FROM social_integrations WHERE platform='facebook' LIMIT 1"
+        ).first();
+        if (!integration?.app_id || !integration.app_secret_cipher) throw new Error("facebook_app_not_configured");
+        const appSecret = await decryptFacebookCredential(env, integration.app_secret_cipher, integration.app_secret_iv);
+        const redirectUri = "https://tawfiq-media.net/api/integrations/facebook/callback";
+        const shortToken = await facebookGraph(env, "oauth/access_token", {
+          client_id: integration.app_id, client_secret: appSecret,
+          redirect_uri: redirectUri, code
+        });
+        const longToken = await facebookGraph(env, "oauth/access_token", {
+          grant_type: "fb_exchange_token", client_id: integration.app_id,
+          client_secret: appSecret, fb_exchange_token: shortToken.access_token
+        });
+        const pageList = await facebookGraph(env, "me/accounts", {
+          fields: "id,name,access_token,tasks", limit: 100
+        }, "GET", longToken.access_token);
+        const targetPage = (pageList.data || []).find((page) => String(page.id) === "61568465128849");
+        if (!targetPage?.access_token) {
+          return Response.redirect("https://tawfiq-media.net/admin?facebook=page_not_found", 302);
+        }
+        const tasks = targetPage.tasks || [];
+        if (!tasks.some((task) => ["CREATE_CONTENT", "MANAGE", "MODERATE"].includes(task))) {
+          return Response.redirect("https://tawfiq-media.net/admin?facebook=page_permission_required", 302);
+        }
+        await facebookGraph(env, encodeURIComponent(targetPage.id) + "/subscribed_apps", {
+          subscribed_fields: "feed"
+        }, "POST", targetPage.access_token);
+        const encryptedToken = await encryptFacebookCredential(env, targetPage.access_token);
+        await env.DB.prepare(
+          "UPDATE social_integrations SET page_id=?, page_name=?, page_token_cipher=?, page_token_iv=?, status='connected', connected_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE platform='facebook'"
+        ).bind(
+          String(targetPage.id), cleanString(targetPage.name, 180),
+          encryptedToken.cipher, encryptedToken.iv
+        ).run();
+        return Response.redirect("https://tawfiq-media.net/admin?facebook=connected", 302);
+      } catch {
+        return Response.redirect("https://tawfiq-media.net/admin?facebook=connection_failed", 302);
+      }
+    }
+
+
     if (url.pathname === "/api/integrations/facebook/webhook" && request.method === "GET") {
       const mode = url.searchParams.get("hub.mode");
       const token = url.searchParams.get("hub.verify_token");
       const challenge = url.searchParams.get("hub.challenge");
-      if (!env.META_WEBHOOK_VERIFY_TOKEN) {
-        return new Response("Facebook webhook is not configured", { status: 503 });
-      }
-      if (mode === "subscribe" && token === env.META_WEBHOOK_VERIFY_TOKEN && challenge !== null) {
+      let expected = "";
+      try { expected = await facebookWebhookVerifyToken(env); } catch {}
+      if (!expected) return new Response("Facebook webhook is not configured", { status: 503 });
+      if (mode === "subscribe" && token === expected && challenge !== null) {
         return new Response(challenge, {
           status: 200,
           headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
@@ -347,12 +538,23 @@ export default {
     }
 
     if (url.pathname === "/api/integrations/facebook/webhook" && request.method === "POST") {
-      if (!env.META_APP_SECRET || !env.FACEBOOK_PAGE_ACCESS_TOKEN || !env.FACEBOOK_PAGE_ID) {
+      const integration = await env.DB.prepare(
+        "SELECT page_id, app_secret_cipher, app_secret_iv, page_token_cipher, page_token_iv, status FROM social_integrations WHERE platform='facebook' LIMIT 1"
+      ).first();
+      if (!integration || integration.status !== "connected" || !integration.page_token_cipher) {
         return json({ error: "facebook_integration_not_configured" }, 503);
       }
       const rawBody = await request.text();
+      let appSecret = "";
+      let pageAccessToken = "";
+      try {
+        appSecret = await decryptFacebookCredential(env, integration.app_secret_cipher, integration.app_secret_iv);
+        pageAccessToken = await decryptFacebookCredential(env, integration.page_token_cipher, integration.page_token_iv);
+      } catch {
+        return json({ error: "facebook_credentials_unavailable" }, 503);
+      }
       const signature = request.headers.get("X-Hub-Signature-256") || "";
-      const validSignature = await verifyMetaWebhookSignature(rawBody, signature, env.META_APP_SECRET);
+      const validSignature = await verifyMetaWebhookSignature(rawBody, signature, appSecret);
       if (!validSignature) return json({ error: "invalid_webhook_signature" }, 401);
       let payload;
       try { payload = JSON.parse(rawBody); } catch { payload = null; }
@@ -361,13 +563,18 @@ export default {
       }
       try {
         for (const entry of payload.entry) {
-          if (String(entry.id) !== String(env.FACEBOOK_PAGE_ID)) continue;
+          if (String(entry.id) !== String(integration.page_id)) continue;
           for (const change of (entry.changes || [])) {
             const value = change.value || {};
             if (change.field !== "feed" || value.item !== "post" || value.verb !== "add") continue;
             const postId = cleanString(value.post_id || "", 160);
             if (!postId) continue;
-            await importFacebookPost(env, String(env.FACEBOOK_PAGE_ID), postId);
+            const result = await importFacebookPost(env, String(integration.page_id), postId, pageAccessToken);
+            if (result.imported) {
+              await env.DB.prepare(
+                "UPDATE social_integrations SET last_sync_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE platform='facebook'"
+              ).run();
+            }
           }
         }
         return json({ ok: true, received: true }, 200);
@@ -375,7 +582,6 @@ export default {
         return json({ error: "facebook_post_import_failed" }, 503);
       }
     }
-
 
     if (url.pathname === "/health" && request.method === "GET") {
       try {
