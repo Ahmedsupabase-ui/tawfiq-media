@@ -379,7 +379,7 @@ function HomeLatest({ lang, copy, setPage }) {
         ) : (
           <div className="home-latest-grid">
             {articles.map((article) => (
-              <button className="home-latest-card" key={article.id} type="button" onClick={() => setPage("news")}>
+              <button className="home-latest-card" key={article.id} type="button" onClick={() => setPage("article:" + article.slug)}>
                 {article.cover_image_url && <img src={article.cover_image_url} alt="" loading="lazy" />}
                 <span className="home-latest-meta">
                   <span>{rtl ? article.category_ar : article.category_fr}</span>
@@ -393,6 +393,56 @@ function HomeLatest({ lang, copy, setPage }) {
         )}
       </div>
     </section>
+  );
+}
+
+
+function ArticleDetailPage({ lang, slug, setPage }) {
+  const rtl = lang === "ar";
+  const [article, setArticle] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({ language: lang });
+    fetch(PUBLIC_API + "/api/public/articles/" + encodeURIComponent(slug) + "?" + params.toString(), { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.article) throw new Error(data.error || "article_not_found");
+        return data.article;
+      })
+      .then(setArticle)
+      .catch((err) => {
+        if (err.name !== "AbortError") setError(rtl ? "تعذر فتح الخبر. حاول مرة أخرى." : "Impossible d’ouvrir l’article.");
+      })
+      .finally(() => setLoading(false));
+    return () => controller.abort();
+  }, [lang, slug, rtl]);
+
+  if (loading) return <main className="inner-page container"><div className="public-feed-state">{rtl ? "جارٍ فتح الخبر…" : "Ouverture de l’article…"}</div></main>;
+  if (error || !article) return <main className="inner-page container"><div className="public-feed-error">{error || (rtl ? "لم نعثر على الخبر." : "Article introuvable.")}</div><button className="button-quiet" onClick={() => setPage("news")}>{rtl ? "العودة إلى الأخبار" : "Retour aux actualités"}</button></main>;
+
+  return (
+    <main className="inner-page container">
+      <button className="button-quiet public-back-button" onClick={() => setPage("news")}>
+        {rtl ? "العودة إلى الأخبار" : "Retour aux actualités"} {rtl ? <ArrowRight size={17}/> : <ArrowLeft size={17}/>}
+      </button>
+      <article className="public-article-detail">
+        <div className="public-article-meta">
+          {article.is_breaking ? <span className="public-breaking">{rtl ? "خبر عاجل" : "URGENT"}</span> : null}
+          <span>{rtl ? article.category_ar : article.category_fr}</span>
+          <time>{formatPublicDate(article.published_at, lang)}</time>
+        </div>
+        <h1>{article.title}</h1>
+        {article.cover_image_url && <img className="public-article-detail-image" src={article.cover_image_url} alt={article.title} loading="eager" />}
+        {Array.isArray(article.videos) && article.videos.map((video) => <ArticleVideoPlayer key={video.id} video={video} rtl={rtl} />)}
+        {article.excerpt && <p className="public-article-excerpt">{article.excerpt}</p>}
+        <div className="public-article-body" dir={article.content_language === "fr" ? "ltr" : "rtl"}>
+          {(article.body || "").split(/\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+        </div>
+      </article>
+    </main>
   );
 }
 
@@ -606,6 +656,7 @@ export default function App() {
 
   const content = useMemo(() => {
     if (page.startsWith("category:")) return <CategoryPage lang={lang} copy={copy} slug={page.split(":")[1]} setPage={setPage} />;
+    if (page.startsWith("article:")) return <ArticleDetailPage lang={lang} slug={page.split(":")[1]} setPage={setPage} />;
     if (["news", "reports", "programs", "videos"].includes(page)) return <ListingPage lang={lang} copy={copy} page={page} setPage={setPage} />;
     if (page === "about") return <AboutPage lang={lang} copy={copy} />;
     if (page === "team") return <TeamPage lang={lang} />;
