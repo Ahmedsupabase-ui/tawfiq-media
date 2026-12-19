@@ -337,7 +337,7 @@ function Footer({ lang, copy, setPage }) {
 }
 
 export default function App() {
-  const isAdminPage = window.location.pathname.replace(/\\/+$/, "") === "/admin";
+  const isAdminPage = window.location.pathname === "/admin" || window.location.pathname === "/admin/";
   const [lang, setLang] = useState("ar");
   const [page, setPage] = useState("home");
   const copy = COPY[lang];
