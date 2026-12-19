@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { SignIn, UserButton, useAuth, useUser } from "@clerk/react";
-import { ArrowLeft, CheckCircle2, CircleAlert, Copy, LoaderCircle, ShieldCheck, Newspaper, Image as ImageIcon, Video, Users } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CircleAlert, Copy, LoaderCircle, ShieldCheck, Newspaper, Image as ImageIcon, Video, Users, Facebook } from "lucide-react";
 import ArticlesManager from "./ArticlesManager.jsx";
-import { MediaManager, VideosManager, TeamManager } from "./AdminModules.jsx";
+import { MediaManager, VideosManager, TeamManager, FacebookSyncManager } from "./AdminModules.jsx";
 import "./admin.css";
 
 const API_BASE = (import.meta.env.VITE_TAWFIQ_API_URL || "https://tawfiq-media-api.tawfiq-media-news.workers.dev").replace(/\/$/, "");
@@ -44,7 +44,7 @@ function AdminPortalContent() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  const [activeModule, setActiveModule] = useState("home");
+  const [activeModule, setActiveModule] = useState(() => new URLSearchParams(window.location.search).has("facebook") ? "facebook" : "home");
 
   useEffect(() => {
     let cancelled = false;
@@ -240,6 +240,7 @@ function AdminPortalContent() {
         {activeModule === "media" && <MediaManager getToken={getToken} roles={roles} onBack={goBack} />}
         {activeModule === "videos" && <VideosManager getToken={getToken} onBack={goBack} />}
         {activeModule === "team" && <TeamManager getToken={getToken} currentUserId={staffUser.id} onBack={goBack} />}
+        {activeModule === "facebook" && <FacebookSyncManager getToken={getToken} onBack={goBack} />}
       </main>
     );
   }
@@ -281,6 +282,11 @@ function AdminPortalContent() {
             <span className="admin-module-icon"><Video size={22}/></span>
             <strong>الفيديوهات</strong><span>ربط YouTube وFacebook وVimeo بالأخبار</span>
             <small>فتح إدارة الفيديوهات <ArrowLeft size={13}/></small>
+          </button>
+          <button type="button" className="admin-module-card admin-module-card--active" onClick={() => setActiveModule("facebook")} disabled={!roles.includes("super_admin")}>
+            <span className="admin-module-icon"><Facebook size={22}/></span>
+            <strong>ربط صفحة فيسبوك</strong><span>مزامنة المنشورات الجديدة تلقائيًا مع الموقع</span>
+            <small>{roles.includes("super_admin") ? "إعداد ربط الصفحة" : "للمدير العام فقط"} <ArrowLeft size={13}/></small>
           </button>
           <button type="button" className="admin-module-card admin-module-card--active" onClick={() => setActiveModule("team")} disabled={!roles.includes("super_admin")}>
             <span className="admin-module-icon"><Users size={22}/></span>
