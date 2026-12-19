@@ -146,6 +146,28 @@ function safeFileExtension(contentType) {
   })[contentType] || null;
 }
 
+function hasValidImageSignature(contentType, bytes) {
+  if (contentType === "image/jpeg") {
+    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (contentType === "image/png") {
+    return bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e &&
+      bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  }
+  if (contentType === "image/gif") {
+    const header = new TextDecoder().decode(bytes.slice(0, 6));
+    return header === "GIF87a" || header === "GIF89a";
+  }
+  if (contentType === "image/webp") {
+    return bytes.length >= 12 && new TextDecoder().decode(bytes.slice(0, 4)) === "RIFF" &&
+      new TextDecoder().decode(bytes.slice(8, 12)) === "WEBP";
+  }
+  if (contentType === "image/avif") {
+    return bytes.length >= 12 && new TextDecoder().decode(bytes.slice(4, 12)).startsWith("ftypavif");
+  }
+  return false;
+}
+
 function cleanString(value, maxLength) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
@@ -279,8 +301,12 @@ export default {
       const originalName = cleanString(file.name || ("image." + extension), 180);
       const altAr = cleanString(form.get("altAr"), 240) || null;
       const altFr = cleanString(form.get("altFr"), 240) || null;
+      const fileBytes = new Uint8Array(await file.arrayBuffer());
+      if (!hasValidImageSignature(file.type, fileBytes)) {
+        return json({ error: "invalid_image_content" }, 415, corsOrigin);
+      }
       try {
-        await env.MEDIA_BUCKET.put(objectKey, await file.arrayBuffer(), {
+        await env.MEDIA_BUCKET.put(objectKey, fileBytes, {
           httpMetadata: { contentType: file.type }
         });
         await env.DB.batch([
