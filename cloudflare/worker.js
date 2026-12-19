@@ -478,6 +478,15 @@ export default {
       ).bind(stateHash).first();
       await env.DB.prepare("DELETE FROM social_oauth_states WHERE state_hash=?").bind(stateHash).run();
       if (!oauthState) return Response.redirect("https://tawfiq-media.net/admin?facebook=authorization_expired", 302);
+      const authorizingUser = await env.DB.prepare(
+        "SELECT id, status FROM users WHERE id=? LIMIT 1"
+      ).bind(oauthState.actor_user_id).first();
+      const authorizingRoles = authorizingUser?.status === "active"
+        ? await getUserRoles(env.DB, authorizingUser.id)
+        : [];
+      if (!authorizingRoles.includes("super_admin")) {
+        return Response.redirect("https://tawfiq-media.net/admin?facebook=authorization_failed", 302);
+      }
 
       try {
         const integration = await env.DB.prepare(
