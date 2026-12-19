@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, ArrowUpLeft, BookOpen, Clapperboard, Copy,
-  Facebook, FileText, Menu, MessageCircle, Newspaper, Phone,
+  Facebook, FileText, Globe2, Menu, MessageCircle, Newspaper, Phone,
   Play, Radio, Search, Users, UserRound, X, Clock, AlertCircle
 } from "lucide-react";
 import { BRAND, CATEGORIES, COPY, NAVIGATION } from "./data/site.js";
@@ -276,13 +276,13 @@ function HomePage({ lang, copy, setPage }) {
       <BreakingTicker articles={breakingArticles} lang={lang} onOpen={setPage} />
       <section className="hero container">
         <div className="hero-copy">
-Hero kicker          <h1>{copy.heroTitle}<br /><em>{copy.heroTitleAccent}</em></h1>
+          <h1>{copy.heroTitle}<br /><em>{copy.heroTitleAccent}</em></h1>
           <p className="hero-description">{copy.heroText}</p>
           <div className="hero-actions">
             <button className="button-primary" onClick={() => setPage("news")}>{copy.exploreNews} <Arrow size={18} /></button>
             <button className="button-quiet" onClick={() => setPage("about")}>{copy.discover}</button>
           </div>
-Hero meta        </div>
+        </div>
         <div className={"hero-art" + (featuredArticle ? " hero-art--featured" : "")} aria-label="Tawfiq Media">
           {featuredArticle ? (
             <button
@@ -315,7 +315,7 @@ Hero meta        </div>
               <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" /><div className="hero-glow" />
               <div className="hero-brand-panel">
                 <BrandMark compact />
-Hero brand microcopy              </div>
+              </div>
             </>
           )}
         </div>
@@ -574,7 +574,7 @@ function Header({ lang, setLang, page, setPage, copy }) {
   return (
     <header className="site-header">
       <div className="topline"><div className="container topline-inner">
-Topline description        <div className="topline-actions">
+        <div className="topline-actions">
           <a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook size={15} /></a>
           <a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={15} /></a>
           <button className="language-button" onClick={() => setLang(rtl ? "fr" : "ar")}><Globe2 size={15} /> {copy.language}</button>
