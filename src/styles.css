@@ -1835,3 +1835,42 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     animation: none !important;
   }
 }
+
+/* Make the newsroom ident visible immediately on mobile and animate the circular mark in the header. */
+.site-header .brand-image::before {
+  transform-origin: center center;
+  animation: tawfiqHeaderEmblemSpin 8s linear infinite;
+  will-change: transform;
+}
+@keyframes tawfiqHeaderEmblemSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.news-intro-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: clamp(285px, 34vw, 420px);
+}
+.news-intro-screen {
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+}
+@media (max-width: 680px) {
+  .hero { gap: 20px; }
+  .news-intro-art {
+    order: -1;
+    min-height: 292px;
+    margin-bottom: 2px;
+  }
+  .news-intro-screen { min-height: 292px; }
+  .news-intro-center { min-height: 170px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-header .brand-image::before {
+    animation: none;
+    transform: none;
+    will-change: auto;
+  }
+}
