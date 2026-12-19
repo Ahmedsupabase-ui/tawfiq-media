@@ -991,7 +991,7 @@ export default {
       const categorySlug = url.searchParams.get("category");
       if (slug) {
         const article = await env.DB.prepare(
-          "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at," +
+          "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.cover_media_id,'/api/media/' || a.cover_media_id AS cover_image_url," +
           "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr," +
           "COALESCE(selected.title,fallback.title) AS title," +
           "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt," +
@@ -1010,7 +1010,7 @@ export default {
       const limit=Number.isFinite(rawLimit)?Math.min(Math.max(rawLimit,1),50):30;
       const categoryFilter=categorySlug?" AND c.slug = ?":"";
       const sql=
-        "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,"+
+        "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.cover_media_id,'/api/media/' || a.cover_media_id AS cover_image_url,"+
         "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr,"+
         "COALESCE(selected.title,fallback.title) AS title,"+
         "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt,"+
