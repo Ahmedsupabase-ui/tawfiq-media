@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, ArrowUpLeft, BookOpen, Check, Clapperboard, Copy,
   Facebook, FileText, Globe2, Menu, MessageCircle, Newspaper, Phone,
@@ -95,12 +95,82 @@ function AdSlot({lang,placement}){
 function setMetaContent(selector,content,attribute,key){if(!content)return;let el=document.head.querySelector(selector);if(!el){el=document.createElement("meta");el.setAttribute(attribute,key);document.head.appendChild(el);}el.setAttribute("content",content);}
 function setCanonicalUrl(value){let link=document.head.querySelector('link[rel="canonical"]');if(!link){link=document.createElement("link");link.rel="canonical";document.head.appendChild(link);}link.href=value;}
 
-function ArticleCollection({ lang, category, limit = 30, onOpen, icon: Icon = Newspaper }) {
-  const { articles, status } = useArticles(lang, category, limit);
+function ArticleCollection({ lang, category, onOpen, icon: Icon = Newspaper }) {
+  const PAGE_SIZE = 12;
+  const [articles, setArticles] = useState([]);
+  const [status, setStatus] = useState("loading");
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
+  const requestKey = lang + "|" + (category || "");
+  const requestKeyRef = useRef(requestKey);
+  requestKeyRef.current = requestKey;
+
+  useEffect(() => {
+    let active = true;
+    const key = requestKey;
+    setArticles([]);
+    setStatus("loading");
+    setHasMore(false);
+    setLoadingMore(false);
+    setLoadMoreError(false);
+    const params = new URLSearchParams({ language: lang, limit: String(PAGE_SIZE), offset: "0" });
+    if (category) params.set("category", category);
+    getApi("/api/public/articles?" + params.toString())
+      .then((data) => {
+        if (!active || requestKeyRef.current !== key) return;
+        const next = Array.isArray(data.articles) ? data.articles : [];
+        setArticles(next);
+        setHasMore(data.hasMore === true || (data.hasMore === undefined && next.length === PAGE_SIZE));
+        setStatus("ready");
+      })
+      .catch(() => { if (active && requestKeyRef.current === key) setStatus("error"); });
+    return () => { active = false; };
+  }, [lang, category]);
+
+  async function loadMore() {
+    if (loadingMore || !hasMore) return;
+    const key = requestKey;
+    const offset = articles.length;
+    setLoadingMore(true);
+    setLoadMoreError(false);
+    const params = new URLSearchParams({ language: lang, limit: String(PAGE_SIZE), offset: String(offset) });
+    if (category) params.set("category", category);
+    try {
+      const data = await getApi("/api/public/articles?" + params.toString());
+      if (requestKeyRef.current !== key) return;
+      const next = Array.isArray(data.articles) ? data.articles : [];
+      setArticles((current) => current.concat(next));
+      setHasMore(data.hasMore === true || (data.hasMore === undefined && next.length === PAGE_SIZE));
+    } catch {
+      if (requestKeyRef.current === key) setLoadMoreError(true);
+    } finally {
+      if (requestKeyRef.current === key) setLoadingMore(false);
+    }
+  }
+
   if (status === "loading") return <div className="feed-status">{lang === "ar" ? "جارٍ تحميل المواد الصحفية…" : "Chargement des publications…"}</div>;
   if (status === "error") return <EmptyState lang={lang} title={lang === "ar" ? "تعذر تحميل المحتوى" : "Impossible de charger le contenu"} description={lang === "ar" ? "تحقق من الاتصال ثم أعد المحاولة." : "Vérifiez votre connexion puis réessayez."} icon={AlertCircle} />;
   if (!articles.length) return <EmptyState lang={lang} icon={Icon} />;
-  return <div className="article-grid">{articles.map((article) => <ArticleCard key={article.id} article={article} lang={lang} onOpen={onOpen} />)}</div>;
+
+  return (
+    <section className="article-collection" aria-label={lang === "ar" ? "قائمة الأخبار" : "Liste des actualités"}>
+      <div className="article-grid">
+        {articles.map((article) => <ArticleCard key={article.id} article={article} lang={lang} onOpen={onOpen} />)}
+      </div>
+      {hasMore && (
+        <div className="article-load-more">
+          <button className="button-quiet article-load-more-button" type="button" onClick={loadMore} disabled={loadingMore}>
+            {loadingMore
+              ? (lang === "ar" ? "جارٍ تحميل المزيد…" : "Chargement…")
+              : (lang === "ar" ? "تحميل المزيد من الأخبار" : "Charger plus d’actualités")}
+            {!loadingMore && <ArrowLeft size={16} />}
+          </button>
+          {loadMoreError && <p role="alert">{lang === "ar" ? "تعذر تحميل المزيد. حاول مرة أخرى." : "Impossible de charger la suite. Réessayez."}</p>}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function videoEmbed(video) {
