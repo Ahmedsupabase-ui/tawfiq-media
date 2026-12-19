@@ -316,6 +316,51 @@ function ArticleFeed({ lang, copy, categorySlug = null, title, text, tag, Icon, 
   );
 }
 
+function VideoFeed({ lang, copy, title, text, tag, Icon, setPage }) {
+  const rtl = lang === "ar";
+  const [videos, setVideos] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setLoading(true); setError("");
+    const params = new URLSearchParams({ language: lang });
+    fetch(PUBLIC_API + "/api/public/videos?" + params.toString(), { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "videos_fetch_failed");
+        return data;
+      })
+      .then((data) => { if (active) setVideos(Array.isArray(data.videos) ? data.videos : []); })
+      .catch((err) => {
+        if (active && err.name !== "AbortError") setError(rtl ? "تعذر تحميل الفيديوهات الآن." : "Impossible de charger les vidéos.");
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; controller.abort(); };
+  }, [lang, rtl]);
+  return (
+    <main className="inner-page container">
+      <div className="page-intro"><div className="page-intro-icon"><Icon size={26}/></div><span className="eyebrow">{tag}</span><h1>{title}</h1><p>{text}</p></div>
+      {error && <div className="public-feed-error" role="alert">{error}</div>}
+      {loading ? <div className="public-feed-state">{rtl ? "جارٍ تحميل الفيديوهات…" : "Chargement des vidéos…"}</div> :
+        videos.length === 0 ? <EmptyState copy={copy} rtl={rtl} icon={Icon}/> :
+        <section className="public-video-grid">{videos.map((video) => (
+          <article className="public-video-card" key={video.id}>
+            <span className="public-video-icon"><Play size={23}/></span>
+            <div className="public-article-meta"><span>{video.provider.toUpperCase()}</span><time>{formatPublicDate(video.created_at,lang)}</time></div>
+            <h2>{video.title || video.article_title || (rtl ? "فيديو توفيق ميديا" : "Vidéo Tawfiq Media")}</h2>
+            {video.article_title && <p>{rtl ? "مرتبط بالخبر: " : "Lié à l’article : "}{video.article_title}</p>}
+            <a className="public-read-link" href={video.external_url} target="_blank" rel="noreferrer">
+              {rtl ? "مشاهدة الفيديو" : "Regarder la vidéo"} {rtl ? <ArrowLeft size={16}/> : <ArrowRight size={16}/>}
+            </a>
+          </article>
+        ))}</section>}
+      <button className="button-quiet back-button" onClick={() => setPage("home")}>{copy.backHome} {rtl ? <ArrowRight size={17}/> : <ArrowLeft size={17}/>}</button>
+    </main>
+  );
+}
+
 function ListingPage({ lang, copy, page, setPage }) {
   const rtl = lang === "ar";
   const details = {
@@ -327,6 +372,7 @@ function ListingPage({ lang, copy, page, setPage }) {
   const Icon = details.icon;
   if (page === "news") return <ArticleFeed lang={lang} copy={copy} title={details.title} text={details.text} tag={details.tag} Icon={Icon} setPage={setPage}/>;
   if (page === "reports") return <ArticleFeed lang={lang} copy={copy} categorySlug="investigations" title={details.title} text={details.text} tag={details.tag} Icon={Icon} setPage={setPage}/>;
+  if (page === "videos") return <VideoFeed lang={lang} copy={copy} title={details.title} text={details.text} tag={details.tag} Icon={Icon} setPage={setPage}/>;
   return (
     <main className="inner-page container">
       <div className="page-intro"><div className="page-intro-icon"><Icon size={26}/></div><span className="eyebrow">{details.tag}</span><h1>{details.title}</h1><p>{details.text}</p></div>
