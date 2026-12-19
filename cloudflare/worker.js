@@ -176,6 +176,139 @@ function isValidSlug(value) {
 }
 
 
+
+function escapeFacebookHtml(value) {
+  return String(value || "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+
+async function verifyMetaWebhookSignature(rawBody, signature, secret) {
+  if (!secret || !signature || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign(
+    "HMAC", key, new TextEncoder().encode(rawBody)
+  ));
+  const expected = "sha256=" + Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  let mismatch = 0;
+  const normalizedSignature = signature.toLowerCase();
+  for (let index = 0; index < expected.length; index += 1) {
+    mismatch |= expected.charCodeAt(index) ^ normalizedSignature.charCodeAt(index);
+  }
+  return mismatch === 0;
+}
+
+function safeFacebookPostUrl(value) {
+  try {
+    const parsed = new URL(value);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol !== "https:" ||
+        !(host === "facebook.com" || host.endsWith(".facebook.com") || host === "fb.watch")) {
+      return "";
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+async function importFacebookPost(env, pageId, postId) {
+  const reservation = await env.DB.prepare(
+    "INSERT OR IGNORE INTO social_imports (id, platform, page_id, external_post_id, status) VALUES (?, 'facebook', ?, ?, 'processing')"
+  ).bind(crypto.randomUUID(), pageId, postId).run();
+
+  if ((reservation.meta?.changes || 0) === 0) {
+    const existing = await env.DB.prepare(
+      "SELECT status FROM social_imports WHERE platform='facebook' AND external_post_id=? LIMIT 1"
+    ).bind(postId).first();
+    if (!existing || existing.status !== "failed") return { imported: false, reason: "already_seen" };
+    const retry = await env.DB.prepare(
+      "UPDATE social_imports SET status='processing', error_code=NULL, updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=? AND status='failed'"
+    ).bind(postId).run();
+    if ((retry.meta?.changes || 0) === 0) return { imported: false, reason: "already_processing" };
+  }
+
+  try {
+    const version = cleanString(env.META_GRAPH_VERSION || "v27.0", 20);
+    const graphUrl = new URL("https://graph.facebook.com/" + version + "/" + encodeURIComponent(postId));
+    graphUrl.searchParams.set(
+      "fields",
+      "id,message,created_time,permalink_url,is_published,attachments{media_type,type,url}"
+    );
+    graphUrl.searchParams.set("access_token", env.FACEBOOK_PAGE_ACCESS_TOKEN);
+    const graphResponse = await fetch(graphUrl.toString(), {
+      headers: { Accept: "application/json" }
+    });
+    const post = await graphResponse.json().catch(() => ({}));
+    if (!graphResponse.ok || post.error) throw new Error("facebook_graph_fetch_failed");
+
+    if (post.is_published === false) {
+      await env.DB.prepare(
+        "UPDATE social_imports SET status='skipped', updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=?"
+      ).bind(postId).run();
+      return { imported: false, reason: "not_published" };
+    }
+
+    const message = cleanString(post.message, 60000);
+    const lines = message.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+    const title = (lines[0] || "منشور جديد من صفحة فيسبوك").replace(/\s+/g, " ").slice(0, 150);
+    const excerpt = message.replace(/\s+/g, " ").slice(0, 450) || null;
+    const bodyParts = lines.map((part) =>
+      "<p>" + escapeFacebookHtml(part).replace(/\n/g, "<br>") + "</p>"
+    );
+    const postUrl = safeFacebookPostUrl(post.permalink_url);
+    if (postUrl) {
+      bodyParts.push(
+        '<p><a href="' + escapeFacebookHtml(postUrl) + '" target="_blank" rel="noopener noreferrer">المصدر: صفحة فيسبوك</a></p>'
+      );
+    }
+    if (!bodyParts.length) bodyParts.push("<p>منشور جديد من صفحة فيسبوك الرسمية.</p>");
+
+    const articleId = crypto.randomUUID();
+    const slug = ("facebook-" + postId.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()).slice(0, 110);
+    const publishedAt = post.created_time && Number.isFinite(Date.parse(post.created_time))
+      ? new Date(post.created_time).toISOString().slice(0, 19).replace("T", " ")
+      : new Date().toISOString().slice(0, 19).replace("T", " ");
+
+    const statements = [
+      env.DB.prepare(
+        "INSERT INTO articles (id, slug, status, is_breaking, is_featured, published_at) VALUES (?, ?, 'published', 0, 0, ?)"
+      ).bind(articleId, slug, publishedAt),
+      env.DB.prepare(
+        "INSERT INTO article_translations (article_id, language, title, excerpt, body) VALUES (?, 'ar', ?, ?, ?)"
+      ).bind(articleId, title, excerpt, bodyParts.join("\n")),
+      env.DB.prepare(
+        "UPDATE social_imports SET article_id=?, external_url=?, status='imported', error_code=NULL, updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=?"
+      ).bind(articleId, postUrl || null, postId),
+      env.DB.prepare(
+        "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (NULL, 'facebook_post_imported', 'article', ?, ?)"
+      ).bind(articleId, JSON.stringify({ pageId, postId, source: postUrl || null }))
+    ];
+
+    const attachments = post.attachments?.data || [];
+    const hasVideo = attachments.some((attachment) =>
+      /video|reel/i.test(String(attachment.media_type || attachment.type || ""))
+    );
+    if (hasVideo && postUrl) {
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO videos (id, article_id, provider, external_url, external_id, title) VALUES (?, ?, 'facebook', ?, ?, ?)"
+        ).bind(crypto.randomUUID(), articleId, postUrl, postId, title)
+      );
+    }
+    await env.DB.batch(statements);
+    return { imported: true, articleId };
+  } catch (error) {
+    await env.DB.prepare(
+      "UPDATE social_imports SET status='failed', error_code='facebook_import_failed', updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=?"
+    ).bind(postId).run().catch(() => {});
+    throw error;
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -196,6 +329,53 @@ export default {
       });
     }
     if (requestOrigin && !corsOrigin) return json({ error: "origin_not_allowed" }, 403);
+
+    if (url.pathname === "/api/integrations/facebook/webhook" && request.method === "GET") {
+      const mode = url.searchParams.get("hub.mode");
+      const token = url.searchParams.get("hub.verify_token");
+      const challenge = url.searchParams.get("hub.challenge");
+      if (!env.META_WEBHOOK_VERIFY_TOKEN) {
+        return new Response("Facebook webhook is not configured", { status: 503 });
+      }
+      if (mode === "subscribe" && token === env.META_WEBHOOK_VERIFY_TOKEN && challenge !== null) {
+        return new Response(challenge, {
+          status: 200,
+          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
+        });
+      }
+      return new Response("Forbidden", { status: 403 });
+    }
+
+    if (url.pathname === "/api/integrations/facebook/webhook" && request.method === "POST") {
+      if (!env.META_APP_SECRET || !env.FACEBOOK_PAGE_ACCESS_TOKEN || !env.FACEBOOK_PAGE_ID) {
+        return json({ error: "facebook_integration_not_configured" }, 503);
+      }
+      const rawBody = await request.text();
+      const signature = request.headers.get("X-Hub-Signature-256") || "";
+      const validSignature = await verifyMetaWebhookSignature(rawBody, signature, env.META_APP_SECRET);
+      if (!validSignature) return json({ error: "invalid_webhook_signature" }, 401);
+      let payload;
+      try { payload = JSON.parse(rawBody); } catch { payload = null; }
+      if (!payload || payload.object !== "page" || !Array.isArray(payload.entry)) {
+        return json({ error: "invalid_facebook_webhook_payload" }, 400);
+      }
+      try {
+        for (const entry of payload.entry) {
+          if (String(entry.id) !== String(env.FACEBOOK_PAGE_ID)) continue;
+          for (const change of (entry.changes || [])) {
+            const value = change.value || {};
+            if (change.field !== "feed" || value.item !== "post" || value.verb !== "add") continue;
+            const postId = cleanString(value.post_id || "", 160);
+            if (!postId) continue;
+            await importFacebookPost(env, String(env.FACEBOOK_PAGE_ID), postId);
+          }
+        }
+        return json({ ok: true, received: true }, 200);
+      } catch {
+        return json({ error: "facebook_post_import_failed" }, 503);
+      }
+    }
+
 
     if (url.pathname === "/health" && request.method === "GET") {
       try {
