@@ -270,7 +270,7 @@ function ArticleFeed({ lang, copy, categorySlug = null, title, text, tag, Icon, 
           <h1>{selected.title}</h1>
           {selected.excerpt && <p className="public-article-excerpt">{selected.excerpt}</p>}
           <div className="public-article-body" dir={selected.content_language === "fr" ? "ltr" : "rtl"}>
-            {(selected.body || "").split(/\\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+            {(selected.body || "").split(/\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
           </div>
         </article>
       </main>
