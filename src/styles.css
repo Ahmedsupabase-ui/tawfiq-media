@@ -1717,7 +1717,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .news-intro-wave i {
   display: block;
   width: 3px;
-  height: calc(4px + (var(--wave-index) % 5) * 3px);
+  height: var(--wave-height, 10px);
   border-radius: 4px;
   background: rgba(200,204,255,.72);
   transform-origin: center;

@@ -155,6 +155,7 @@ function NewsIntroAnimation({ lang }) {
   const ticker = rtl
     ? ["أخبار موريتانيا", "تقارير ميدانية", "أخبار دولية", "تغطيات مصورة"]
     : ["ACTUALITÉS", "REPORTAGES", "INTERNATIONAL", "VIDÉOS"];
+  const waveHeights = [7, 12, 17, 10, 15, 8, 19, 11, 16, 8, 14, 18, 9, 15, 11, 17, 7];
   return (
     <div
       className="news-intro-screen"
@@ -187,7 +188,7 @@ function NewsIntroAnimation({ lang }) {
 
       <div className="news-intro-footer" aria-hidden="true">
         <div className="news-intro-wave">
-          {Array.from({ length: 17 }, (_, index) => <i key={index} style={{ "--wave-index": index }} />)}
+          {waveHeights.map((height, index) => <i key={index} style={{ "--wave-index": index, "--wave-height": height + "px" }} />)}
         </div>
         <span className="news-intro-footer-label">{rtl ? "أخبار · تقارير · تغطيات" : "NEWS · REPORTS · COVERAGE"}</span>
       </div>
