@@ -31,7 +31,11 @@ async function parseApi(response) {
       last_super_admin: "لا يمكن إزالة صلاحية آخر مدير عام نشط.",
       cannot_remove_own_super_admin: "لا يمكنك إزالة صلاحية المدير العام عن حسابك.",
       cannot_change_own_status: "لا يمكنك تعطيل حسابك الحالي.",
-      team_member_not_found: "لم يتم العثور على عضو الفريق."
+      team_member_not_found: "لم يتم العثور على عضو الفريق.",
+      facebook_app_credentials_invalid: "تحقق من App ID وApp Secret من إعدادات تطبيق Meta.",
+      facebook_app_not_configured: "أدخل بيانات تطبيق Meta واحفظها أولًا.",
+      facebook_credentials_save_failed: "تعذر حفظ بيانات Meta مشفّرة. تحقق من إعداد الخادم.",
+      facebook_integration_not_configured: "لم يتم إعداد ربط فيسبوك بعد."
     };
     throw new Error(messages[data.error] || data.error || "تعذر إكمال العملية. حاول مرة أخرى.");
   }
