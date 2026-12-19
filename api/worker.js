@@ -760,10 +760,65 @@ export default {
     }
 
     if (url.pathname === "/api/admin/status" && request.method === "GET") {
-      const result = await env.DB.prepare(
-        "SELECT setting_value FROM system_settings WHERE setting_key = 'admin_initialized'"
-      ).first();
-      return json({ initialized: result?.setting_value === "true" }, 200, corsOrigin);
+      const [result, pending] = await Promise.all([
+        env.DB.prepare("SELECT setting_value FROM system_settings WHERE setting_key = 'admin_initialized'").first(),
+        env.DB.prepare(
+          "SELECT COUNT(*) AS total FROM users u " +
+          "JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id " +
+          "WHERE u.status = 'active' AND r.code = 'super_admin' " +
+          "AND (u.password_hash IS NULL OR u.password_salt IS NULL)"
+        ).first()
+      ]);
+      return json({
+        initialized: result?.setting_value === "true",
+        passwordSetupRequired: (pending?.total || 0) > 0,
+        authentication: "cloudflare"
+      }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/auth/activate" && request.method === "POST") {
+      if (!trustedAuthRequest(request, corsOrigin)) return json({ error: "origin_not_allowed" }, 403, corsOrigin);
+      if (!env.AUTH_SETUP_SECRET) return json({ error: "activation_unavailable" }, 503, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const setupSecret = typeof payload?.setupSecret === "string" ? payload.setupSecret : "";
+      const newPassword = typeof payload?.newPassword === "string" ? payload.newPassword : "";
+      if (!safeEqual(setupSecret, env.AUTH_SETUP_SECRET)) return json({ error: "invalid_activation_code" }, 401, corsOrigin);
+      if (!validNewPassword(newPassword)) return json({ error: "password_too_weak" }, 400, corsOrigin);
+
+      const admins = await env.DB.prepare(
+        "SELECT u.id, u.email, u.display_name FROM users u " +
+        "JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id " +
+        "WHERE u.status = 'active' AND r.code = 'super_admin' " +
+        "AND (u.password_hash IS NULL OR u.password_salt IS NULL) LIMIT 2"
+      ).all();
+      if ((admins.results || []).length !== 1) return json({ error: "admin_activation_not_available" }, 409, corsOrigin);
+      const admin = admins.results[0];
+      const salt = randomBase64Url(16);
+      const passwordHash = await derivePassword(newPassword, salt);
+      const updated = await env.DB.prepare(
+        "UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, auth_provider_id = NULL, updated_at = CURRENT_TIMESTAMP " +
+        "WHERE id = ? AND (password_hash IS NULL OR password_salt IS NULL)"
+      ).bind(passwordHash, salt, admin.id).run();
+      if (!updated?.meta || updated.meta.changes !== 1) return json({ error: "admin_activation_not_available" }, 409, corsOrigin);
+
+      const token = randomBase64Url(32);
+      const tokenHash = await sha256(token);
+      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+      const ipHash = await sha256("tawfiq-media-auth-v1:" + ip);
+      await env.DB.prepare(
+        "INSERT INTO auth_sessions (id, user_id, token_hash, expires_at, ip_hash, user_agent) " +
+        "VALUES (?, ?, ?, datetime('now', '+30 days'), ?, ?)"
+      ).bind(crypto.randomUUID(), admin.id, tokenHash, ipHash, cleanString(request.headers.get("User-Agent"), 300) || null).run();
+      await env.DB.prepare(
+        "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) " +
+        "VALUES (?, 'staff_account_activated', 'user', ?, ?)"
+      ).bind(admin.id, admin.id, JSON.stringify({ method: "cloudflare_password" })).run();
+      const roles = await getUserRoles(env.DB, admin.id);
+      return json({
+        authenticated: true,
+        mustChangePassword: false,
+        user: { id: admin.id, email: admin.email, display_name: admin.display_name, status: "active", roles }
+      }, 200, corsOrigin, { "Set-Cookie": sessionCookie(token) });
     }
 
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
