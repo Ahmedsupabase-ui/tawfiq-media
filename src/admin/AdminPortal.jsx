@@ -115,20 +115,45 @@ function AdminPortalContent() {
           <span className="admin-kicker">TAWFIQ MEDIA · EDITORIAL</span>
           <h1>دخول فريق التحرير</h1>
           <p>مساحة آمنة لإدارة الأخبار والتقارير والوسائط.</p>
-          <SignIn
-            routing="hash"
-            forceRedirectUrl="/admin"
-            withSignUp={!adminInitialized}
-            appearance={{
-              elements: {
-                rootBox: "admin-clerk-root",
-                card: "admin-clerk-card",
-                headerTitle: "admin-clerk-title",
-                headerSubtitle: "admin-clerk-subtitle",
-                formButtonPrimary: "admin-clerk-primary",
-              },
-            }}
-          />
+          <div className="admin-clerk-frame" dir="ltr">
+            <SignIn
+              routing="hash"
+              forceRedirectUrl="/admin"
+              withSignUp={!adminInitialized}
+              appearance={{
+                layout: {
+                  socialButtonsPlacement: "bottom",
+                  socialButtonsVariant: "blockButton",
+                },
+                variables: {
+                  colorPrimary: "#302bd1",
+                  colorText: "#101638",
+                  colorTextSecondary: "#707791",
+                  borderRadius: "14px",
+                  fontFamily: "Arial, sans-serif",
+                },
+                elements: {
+                  rootBox: "admin-clerk-root",
+                  cardBox: "admin-clerk-cardbox",
+                  card: "admin-clerk-card",
+                  header: "admin-clerk-header",
+                  headerTitle: "admin-clerk-title",
+                  headerSubtitle: "admin-clerk-subtitle",
+                  main: "admin-clerk-main",
+                  form: "admin-clerk-form",
+                  formFieldRow: "admin-clerk-field",
+                  formFieldLabel: "admin-clerk-label",
+                  formFieldInput: "admin-clerk-input",
+                  formButtonPrimary: "admin-clerk-primary",
+                  socialButtons: "admin-clerk-socials",
+                  socialButtonsBlockButton: "admin-clerk-social-button",
+                  dividerLine: "admin-clerk-divider",
+                  footer: "admin-clerk-footer",
+                  footerActionLink: "admin-clerk-link",
+                },
+              }}
+            />
+          </div>
           {adminInitialized && <small className="admin-note">تم إنشاء المدير العام. الحسابات الجديدة لا تحصل على صلاحية تلقائية؛ يضيف المدير أعضاء الفريق من داخل النظام.</small>}
         </section>
       </main>
@@ -161,7 +186,7 @@ function AdminPortalContent() {
           </div>
           <div className="admin-identity">
             <span>معرّف Clerk للحساب</span>
-            <code dir="ltr">{profile.authUserId}</code>
+            <code className="admin-account-id" dir="ltr">{profile.authUserId}</code>
           </div>
           <button className="admin-secondary-button admin-copy-button" onClick={copyAccountId}>
             <Copy size={16} /> {copied ? "تم النسخ" : "نسخ معرّف الحساب"}
