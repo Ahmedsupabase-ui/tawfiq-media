@@ -301,7 +301,8 @@ function TeamPage({ lang, copy }) {
                   : <UserRound size={34} />}
               </div>
               <h2>{member.display_name}</h2>
-              {member.bio && <p>{member.bio}</p>}
+              {(member.position || member.bio) && <p className="team-position">{member.position || member.bio}</p>}
+              {member.position && member.bio && <p>{member.bio}</p>}
             </article>
           ))}
         </div>
