@@ -179,6 +179,7 @@ function HomePage({ lang, copy, setPage }) {
   const rtl = lang === "ar";
   const Arrow = rtl ? ArrowLeft : ArrowRight;
   const { articles, status } = useArticles(lang, null, 6);
+  const featuredArticle = articles[0] || null;
   return (
     <>
       <section className="hero container">
@@ -195,11 +196,41 @@ function HomePage({ lang, copy, setPage }) {
             <span><Globe2 size={15} /> {rtl ? "تغطية إعلامية" : "Couverture médiatique"}</span>
           </div>
         </div>
-        <div className="hero-art" aria-label="Tawfiq Media">
-          <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" /><div className="hero-glow" />
-          <div className="hero-emblem"><BrandMark compact /></div>
-          <span className="art-label art-label-top">{rtl ? "خبر" : "INFO"}</span>
-          <span className="art-label art-label-bottom">{rtl ? "صورة" : "IMAGE"}</span>
+        <div className={"hero-art" + (featuredArticle ? " hero-art--featured" : "")} aria-label="Tawfiq Media">
+          {featuredArticle ? (
+            <button
+              className="hero-feature"
+              type="button"
+              onClick={() => setPage("article:" + featuredArticle.slug)}
+              aria-label={(rtl ? "اقرأ الخبر: " : "Lire l’article : ") + featuredArticle.title}
+            >
+              {featuredArticle.cover_image_url ? (
+                <img className="hero-feature-image" src={featuredArticle.cover_image_url} alt="" loading="lazy" />
+              ) : (
+                <span className="hero-feature-placeholder"><BrandMark compact /></span>
+              )}
+              <span className="hero-feature-overlay" aria-hidden="true" />
+              <span className="hero-feature-top">
+                <span className="hero-feature-tag">{rtl ? "أبرز الأخبار" : "À LA UNE"}</span>
+                {featuredArticle.is_breaking ? <span className="hero-feature-breaking">{rtl ? "عاجل" : "URGENT"}</span> : null}
+                <span className="hero-feature-date"><Clock size={13} /> {formatDate(featuredArticle.published_at, lang)}</span>
+              </span>
+              <span className="hero-feature-copy">
+                {(rtl ? featuredArticle.category_ar : featuredArticle.category_fr) && (
+                  <span className="hero-feature-category">{rtl ? featuredArticle.category_ar : featuredArticle.category_fr}</span>
+                )}
+                <strong className="hero-feature-title">{featuredArticle.title}</strong>
+                <span className="hero-feature-cta">{rtl ? "اقرأ الخبر كاملاً" : "Lire l’article"} <Arrow size={16} /></span>
+              </span>
+            </button>
+          ) : (
+            <>
+              <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" /><div className="hero-glow" />
+              <div className="hero-emblem"><BrandMark compact /></div>
+              <span className="art-label art-label-top">{rtl ? "خبر" : "INFO"}</span>
+              <span className="art-label art-label-bottom">{rtl ? "صورة" : "IMAGE"}</span>
+            </>
+          )}
         </div>
       </section>
       <AdSlot lang={lang} placement="home_top" />
@@ -435,12 +466,12 @@ function Header({ lang, setLang, page, setPage, copy }) {
         </div>
       </div></div>
       <div className="container masthead">
-        <button className="mobile-menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? copy.close : copy.open}>{menuOpen ? <X /> : <Menu />}</button>
+        <button className="mobile-menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? copy.close : copy.open} aria-expanded={menuOpen} aria-controls="site-navigation">{menuOpen ? <X /> : <Menu />}</button>
         <button className="brand-button" onClick={() => navigate("home")} aria-label="Tawfiq Media home"><BrandMark /></button>
         <div className="masthead-center"><span>{rtl ? "منصة إعلامية" : "MÉDIA & INFORMATION"}</span><span className="masthead-rule" /><span>{rtl ? "الأخبار · التقارير · البرامج" : "ACTUALITÉS · REPORTAGES · ÉMISSIONS"}</span></div>
-        <button className="search-button" onClick={() => setSearchOpen(!searchOpen)} aria-label={rtl ? "بحث" : "Recherche"}>{searchOpen ? <X /> : <Search />}</button>
+        <button className="search-button" onClick={() => setSearchOpen(!searchOpen)} aria-label={rtl ? "بحث" : "Recherche"} aria-expanded={searchOpen} aria-controls="site-search">{searchOpen ? <X /> : <Search />}</button>
       </div>
-      {searchOpen && <div className="search-panel"><div className="container search-panel-inner">
+      {searchOpen && <div className="search-panel" id="site-search"><div className="container search-panel-inner">
         <Search size={18} />
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={rtl ? "ابحث في الأخبار والتقارير…" : "Rechercher dans les actualités…"} aria-label={rtl ? "عبارة البحث" : "Recherche"} autoFocus />
         {searchLoading && <span className="search-loading">{rtl ? "جارٍ التحميل…" : "Chargement…"}</span>}
@@ -449,7 +480,7 @@ function Header({ lang, setLang, page, setPage, copy }) {
           {!searchLoading && !matching.length && <p>{rtl ? "لا توجد نتائج مطابقة." : "Aucun résultat."}</p>}
         </div>}
       </div></div>}
-      <nav className={"nav-wrap" + (menuOpen ? " nav-wrap--open" : "")}>
+      <nav id="site-navigation" aria-label={rtl ? "القائمة الرئيسية" : "Navigation principale"} className={"nav-wrap" + (menuOpen ? " nav-wrap--open" : "")}>
         <div className="container nav-inner">
           {NAVIGATION.map((item) => <button key={item.id} className={activeSection === item.id ? "nav-item active" : "nav-item"} onClick={() => navigate(item.id)}>{item[lang]}</button>)}
           <button className="nav-contact" onClick={() => navigate("contact")}>{rtl ? "تواصل معنا" : "Nous contacter"} <ArrowUpLeft size={16} /></button>
