@@ -358,6 +358,7 @@ function PageIntro({ title, description, icon: Icon }) {
 
 function HomePage({ lang, copy, setPage }) {
   const rtl = lang === "ar";
+  const Arrow = rtl ? ArrowLeft : ArrowRight;
   const { articles, status } = useArticles(lang, null, 12);
   const breakingArticles = articles.filter((article) => article.is_breaking);
   const latestArticles = articles.slice(0, 3);
