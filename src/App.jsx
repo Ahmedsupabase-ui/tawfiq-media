@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, ArrowUpLeft, BookOpen, Clapperboard, Copy,
-  Facebook, FileText, Globe2, Menu, MessageCircle, Newspaper, Phone,
-  Play, Radio, Search, Users, UserRound, X, Clock, AlertCircle
+  Facebook, FileText, Flag, Globe2, GraduationCap, Landmark, Menu, MessageCircle,
+  Newspaper, Palette, Phone, Play, Radio, Search, TrendingUp, Trophy, Users,
+  UserRound, X, Clock, AlertCircle
 } from "lucide-react";
 import { BRAND, CATEGORIES, COPY, NAVIGATION } from "./data/site.js";
 import AdminPage from "./AdminPage.jsx";
@@ -107,6 +108,45 @@ function BreakingTicker({ articles, lang, onOpen }) {
         ))}
       </div>
     </section>
+  );
+}
+
+const CATEGORY_ICONS = {
+  national: Flag,
+  politics: Landmark,
+  economy: TrendingUp,
+  society: Users,
+  education: GraduationCap,
+  culture: Palette,
+  sports: Trophy,
+  investigations: FileText,
+  international: Globe2,
+  programs: Clapperboard,
+};
+
+function CategoryCard({ category, lang, onSelect }) {
+  const Icon = CATEGORY_ICONS[category.slug] || Newspaper;
+  const Arrow = lang === "ar" ? ArrowLeft : ArrowRight;
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-label={category[lang]}
+      className="group relative flex min-h-[126px] flex-col items-start justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-start shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-indigo-200 hover:shadow-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100 sm:min-h-[142px] sm:p-5"
+    >
+      <span className="flex w-full items-center justify-between">
+        <span className="grid h-11 w-11 place-items-center rounded-xl bg-indigo-50 text-royal transition-colors duration-200 group-hover:bg-midnight group-hover:text-white">
+          <Icon size={21} strokeWidth={1.8} aria-hidden="true" />
+        </span>
+        <span className="grid h-8 w-8 place-items-center rounded-full bg-slate-50 text-slate-400 transition-all duration-200 group-hover:bg-indigo-50 group-hover:text-royal">
+          <Arrow size={16} aria-hidden="true" />
+        </span>
+      </span>
+      <strong className="relative z-10 mt-5 text-[14px] font-extrabold leading-7 text-midnight sm:text-base">
+        {category[lang]}
+      </strong>
+      <span className="pointer-events-none absolute -bottom-8 -right-7 h-24 w-24 rounded-full bg-indigo-50 opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
+    </button>
   );
 }
 
@@ -278,10 +318,6 @@ function HomePage({ lang, copy, setPage }) {
         <div className="hero-copy">
           <h1>{copy.heroTitle}<br /><em>{copy.heroTitleAccent}</em></h1>
           <p className="hero-description">{copy.heroText}</p>
-          <div className="hero-actions">
-            <button className="button-primary" onClick={() => setPage("news")}>{copy.exploreNews} <Arrow size={18} /></button>
-            <button className="button-quiet" onClick={() => setPage("about")}>{copy.discover}</button>
-          </div>
         </div>
         <div className={"hero-art" + (featuredArticle ? " hero-art--featured" : "")} aria-label="Tawfiq Media">
           {featuredArticle ? (
@@ -322,14 +358,18 @@ function HomePage({ lang, copy, setPage }) {
       </section>
       <AdSlot lang={lang} placement="home_top" />
 
-      <section className="category-section container">
-        <SectionHeading title={copy.categories} lang={lang} />
-        <div className="category-grid">
+      <section id="editorial-sections" className="category-section container">
+        <div className="mb-6 flex items-end justify-between border-b border-slate-200 pb-4">
+          <h2 className="m-0 text-2xl font-black tracking-tight text-midnight sm:text-3xl">{copy.categories}</h2>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {CATEGORIES.map((item) => (
-            <button key={item.slug} className="category-card" onClick={() => setPage("category:" + item.slug)}>
-              <strong>{item[lang]}</strong>
-              <span className="category-arrow"><Arrow size={17} /></span>
-            </button>
+            <CategoryCard
+              key={item.slug}
+              category={item}
+              lang={lang}
+              onSelect={() => setPage("category:" + item.slug)}
+            />
           ))}
         </div>
       </section>
@@ -377,18 +417,26 @@ function ListingPage({ lang, copy, page, setPage }) {
   );
 }
 
-function CategoryPage({ lang, copy, slug, setPage }) {
+function CategoryPage({ lang, copy, slug, setPage, onBack }) {
   const category = CATEGORIES.find((item) => item.slug === slug);
   if (!category) return <ListingPage lang={lang} copy={copy} page="news" setPage={setPage} />;
   return (
     <main className="inner-page container">
+      <button
+        type="button"
+        onClick={onBack}
+        className="mb-7 inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm font-bold text-slate-600 shadow-sm transition hover:border-indigo-200 hover:text-royal"
+      >
+        {lang === "ar" ? <ArrowRight size={16} /> : <ArrowLeft size={16} />}
+        {lang === "ar" ? "كل الأقسام" : "Toutes les rubriques"}
+      </button>
       <PageIntro title={category[lang]} icon={Newspaper} />
       <ArticleCollection lang={lang} category={slug} onOpen={(articleSlug) => setPage("article:" + articleSlug)} />
     </main>
   );
 }
 
-function ArticlePage({ lang, slug, setPage }) {
+function ArticlePage({ lang, slug, setPage, onBack }) {
   const BackArrow = lang === "ar" ? ArrowRight : ArrowLeft;
   const [article, setArticle] = useState(null);
   const [status, setStatus] = useState("loading");
@@ -425,12 +473,12 @@ function ArticlePage({ lang, slug, setPage }) {
     setCanonicalUrl(canonical);
   },[article]);
   if (status === "loading") return <main className="inner-page container"><div className="feed-status">{lang === "ar" ? "جارٍ تحميل المادة الصحفية…" : "Chargement de l’article…"}</div></main>;
-  if (status === "error" || !article) return <main className="inner-page container"><EmptyState lang={lang} title={lang === "ar" ? "المادة غير متاحة" : "Article indisponible"} description={lang === "ar" ? "قد يكون الرابط غير صحيح أو أن المادة لم تعد منشورة." : "Le lien est invalide ou l’article n’est plus publié."} icon={AlertCircle} /><button className="button-quiet back-button" onClick={() => setPage("news")}>{lang === "ar" ? "العودة إلى الأخبار" : "Retour aux actualités"}</button></main>;
+  if (status === "error" || !article) return <main className="inner-page container"><EmptyState lang={lang} title={lang === "ar" ? "المادة غير متاحة" : "Article indisponible"} description={lang === "ar" ? "قد يكون الرابط غير صحيح أو أن المادة لم تعد منشورة." : "Le lien est invalide ou l’article n’est plus publié."} icon={AlertCircle} /><button className="button-quiet back-button" onClick={onBack}>{lang === "ar" ? "رجوع" : "Retour"}</button></main>;
   const category = lang === "fr" ? article.category_fr : article.category_ar;
   const bodyParagraphs = String(article.body || "").split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
   return (
     <main className="article-page container">
-      <button className="article-back" onClick={() => setPage("news")}><BackArrow size={16} /> {lang === "ar" ? "العودة إلى الأخبار" : "Retour aux actualités"}</button>
+      <button className="article-back" onClick={onBack}><BackArrow size={16} /> {String(window.history.state?.from || "").startsWith("category:") ? (lang === "ar" ? "العودة إلى القسم" : "Retour à la rubrique") : (lang === "ar" ? "العودة إلى الأخبار" : "Retour aux actualités")}</button>
       <article className="article-detail">
         <div className="article-detail-meta">
           {category && <span className="article-category">{category}</span>}
@@ -670,12 +718,38 @@ export default function App() {
   const isAdminPage = window.location.pathname === "/admin" || window.location.pathname === "/admin/";
   const [lang, setLang] = useState("ar");
   const [page, setPageState] = useState(routeFromLocation);
+  const pageRef = useRef(page);
+  pageRef.current = page;
   const copy = COPY[lang];
   const rtl = lang === "ar";
   const setPage = (nextPage) => {
+    const currentPage = pageRef.current;
+    if (nextPage === currentPage) return;
+
+    const currentState = window.history.state && typeof window.history.state === "object"
+      ? window.history.state
+      : {};
+    window.history.replaceState(
+      { ...currentState, page: currentPage, scrollY: window.scrollY },
+      ""
+    );
+    window.history.pushState(
+      { page: nextPage, from: currentPage, scrollY: 0 },
+      "",
+      pathForPage(nextPage)
+    );
+
+    pageRef.current = nextPage;
     setPageState(nextPage);
-    const nextUrl = pathForPage(nextPage);
-    if (window.location.pathname + window.location.search + window.location.hash !== nextUrl) window.history.pushState(null, "", nextUrl);
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  };
+
+  const goBack = (fallbackPage) => {
+    if (typeof window.history.state?.from === "string") {
+      window.history.back();
+    } else {
+      setPage(fallbackPage);
+    }
   };
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -696,15 +770,47 @@ export default function App() {
     fetch(API_BASE+"/api/public/analytics/view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({page:pathForPage(page),language:lang}),keepalive:true}).catch(()=>{});
   },[page,lang]);
   useEffect(() => {
-    const sync = () => setPageState(routeFromLocation());
-    window.addEventListener("popstate", sync);
-    window.addEventListener("hashchange", sync);
-    return () => { window.removeEventListener("popstate", sync); window.removeEventListener("hashchange", sync); };
-  }, []);
+    if (isAdminPage) return undefined;
+
+    const initialPage = routeFromLocation();
+    const existingState = window.history.state && typeof window.history.state === "object"
+      ? window.history.state
+      : {};
+    window.history.replaceState(
+      { ...existingState, page: initialPage, scrollY: window.scrollY },
+      ""
+    );
+
+    const previousRestoration = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+
+    const restoreRoute = (event) => {
+      const nextPage = typeof event.state?.page === "string"
+        ? event.state.page
+        : routeFromLocation();
+      const nextScrollY = Number(event.state?.scrollY) || 0;
+
+      pageRef.current = nextPage;
+      setPageState(nextPage);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          window.scrollTo({ top: nextScrollY, left: 0, behavior: "auto" });
+        });
+      });
+    };
+
+    window.addEventListener("popstate", restoreRoute);
+    window.addEventListener("hashchange", restoreRoute);
+    return () => {
+      window.removeEventListener("popstate", restoreRoute);
+      window.removeEventListener("hashchange", restoreRoute);
+      window.history.scrollRestoration = previousRestoration;
+    };
+  }, [isAdminPage]);
   if (isAdminPage) return <AdminPage />;
   let content;
-  if (page.startsWith("article:")) content = <ArticlePage key={page + lang} slug={page.slice(8)} lang={lang} setPage={setPage} />;
-  else if (page.startsWith("category:")) content = <CategoryPage lang={lang} copy={copy} slug={page.slice(9)} setPage={setPage} />;
+  if (page.startsWith("article:")) content = <ArticlePage key={page + lang} slug={page.slice(8)} lang={lang} setPage={setPage} onBack={() => goBack("news")} />;
+   else if (page.startsWith("category:")) content = <CategoryPage lang={lang} copy={copy} slug={page.slice(9)} setPage={setPage} onBack={() => goBack("home")} />;
   else if (["news", "reports", "programs"].includes(page)) content = <ListingPage lang={lang} copy={copy} page={page} setPage={setPage} />;
   else if (page === "videos") content = <VideosListingPage lang={lang} setPage={setPage} />;
   else if (page === "team") content = <TeamPage lang={lang} copy={copy} />;
