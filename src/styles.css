@@ -323,3 +323,12 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7774ff; outline-offs
  .public-article-excerpt{font-size:15px}
  .public-article-body{font-size:14px;line-height:2.05}
 }
+
+
+/* Public video library */
+.public-video-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px; margin:26px 0; }
+.public-video-card { min-width:0; padding:22px; border:1px solid #e4e6ef; border-radius:16px; background:#fff; box-shadow:0 8px 24px rgba(15,20,61,.035); }
+.public-video-icon { width:44px; height:44px; margin-bottom:15px; display:grid; place-items:center; border-radius:13px; color:#3732c5; background:#f0efff; }
+.public-video-card h2 { margin:12px 0 7px; color:#111638; font-size:18px; line-height:1.7; }
+.public-video-card p { margin:0; color:#7b8297; font-size:12px; line-height:1.8; }
+@media(max-width:680px) { .public-video-grid { grid-template-columns:1fr; gap:11px; } .public-video-card { padding:18px; } }
