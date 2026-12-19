@@ -150,6 +150,57 @@ function CategoryCard({ category, lang, onSelect }) {
   );
 }
 
+function NewsIntroAnimation({ lang }) {
+  const rtl = lang === "ar";
+  const ticker = rtl
+    ? ["أخبار موريتانيا", "تقارير ميدانية", "أخبار دولية", "تغطيات مصورة"]
+    : ["ACTUALITÉS", "REPORTAGES", "INTERNATIONAL", "VIDÉOS"];
+  return (
+    <div
+      className="news-intro-screen"
+      role="img"
+      aria-label={rtl ? "مقدمة إخبارية متحركة للتوفيق ميديا" : "Animated Tawfiq Media news introduction"}
+    >
+      <div className="news-intro-grid" aria-hidden="true" />
+      <div className="news-intro-light news-intro-light--one" aria-hidden="true" />
+      <div className="news-intro-light news-intro-light--two" aria-hidden="true" />
+
+      <div className="news-intro-topbar" aria-hidden="true">
+        <span className="news-intro-id">TAWFIQ MEDIA <i /> NEWSROOM</span>
+        <span className="news-intro-status"><i /> {rtl ? "التغطية الإخبارية" : "NEWS COVERAGE"}</span>
+      </div>
+
+      <div className="news-intro-center" aria-hidden="true">
+        <div className="news-intro-emblem">
+          <span className="news-intro-orbit news-intro-orbit--outer" />
+          <span className="news-intro-orbit news-intro-orbit--inner" />
+          <span className="news-intro-emblem-glow" />
+          <span className="news-intro-symbol" />
+          <span className="news-intro-scan" />
+        </div>
+        <div className="news-intro-copy">
+          <span className="news-intro-kicker">{rtl ? "التوفيق ميديا تقدم" : "TAWFIQ MEDIA PRESENTS"}</span>
+          <strong>{rtl ? "الخبر أولاً" : "THE NEWS FIRST"}</strong>
+          <span>{rtl ? "نواكب الحدث وننقل الصورة" : "CLOSER TO THE FACTS"}</span>
+        </div>
+      </div>
+
+      <div className="news-intro-footer" aria-hidden="true">
+        <div className="news-intro-wave">
+          {Array.from({ length: 17 }, (_, index) => <i key={index} style={{ "--wave-index": index }} />)}
+        </div>
+        <span className="news-intro-footer-label">{rtl ? "أخبار · تقارير · تغطيات" : "NEWS · REPORTS · COVERAGE"}</span>
+      </div>
+
+      <div className="news-intro-ticker" aria-hidden="true">
+        <div className="news-intro-ticker-track">
+          {[...ticker, ...ticker].map((item, index) => <span key={index}>{item}<i /></span>)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AdSlot({lang,placement}){
  const [ads,setAds]=useState([]);
  useEffect(()=>{let active=true;getApi("/api/public/ads?placement="+encodeURIComponent(placement)).then(d=>{if(active)setAds(Array.isArray(d.ads)?d.ads:[]);}).catch(()=>{if(active)setAds([]);});return()=>{active=false;};},[placement]);
@@ -306,11 +357,9 @@ function PageIntro({ title, description, icon: Icon }) {
 
 function HomePage({ lang, copy, setPage }) {
   const rtl = lang === "ar";
-  const Arrow = rtl ? ArrowLeft : ArrowRight;
   const { articles, status } = useArticles(lang, null, 12);
-  const featuredArticle = articles[0] || null;
   const breakingArticles = articles.filter((article) => article.is_breaking);
-  const latestArticles = featuredArticle ? articles.slice(1, 4) : articles.slice(0, 3);
+  const latestArticles = articles.slice(0, 3);
   return (
     <>
       <BreakingTicker articles={breakingArticles} lang={lang} onOpen={setPage} />
@@ -319,41 +368,8 @@ function HomePage({ lang, copy, setPage }) {
           <h1>{copy.heroTitle}<br /><em>{copy.heroTitleAccent}</em></h1>
           <p className="hero-description">{copy.heroText}</p>
         </div>
-        <div className={"hero-art" + (featuredArticle ? " hero-art--featured" : "")} aria-label="Tawfiq Media">
-          {featuredArticle ? (
-            <button
-              className="hero-feature"
-              type="button"
-              onClick={() => setPage("article:" + featuredArticle.slug)}
-              aria-label={(rtl ? "اقرأ الخبر: " : "Lire l’article : ") + featuredArticle.title}
-            >
-              {featuredArticle.cover_image_url ? (
-                <img className="hero-feature-image" src={featuredArticle.cover_image_url} alt="" loading="eager" fetchPriority="high" decoding="async" />
-              ) : (
-                <span className="hero-feature-placeholder"><BrandMark compact /></span>
-              )}
-              <span className="hero-feature-overlay" aria-hidden="true" />
-              <span className="hero-feature-top">
-                <span className="hero-feature-tag">{rtl ? "أبرز الأخبار" : "À LA UNE"}</span>
-                {featuredArticle.is_breaking ? <span className="hero-feature-breaking">{rtl ? "عاجل" : "URGENT"}</span> : null}
-                <span className="hero-feature-date"><Clock size={13} /> {formatDate(featuredArticle.published_at, lang)}</span>
-              </span>
-              <span className="hero-feature-copy">
-                {(rtl ? featuredArticle.category_ar : featuredArticle.category_fr) && (
-                  <span className="hero-feature-category">{rtl ? featuredArticle.category_ar : featuredArticle.category_fr}</span>
-                )}
-                <strong className="hero-feature-title">{featuredArticle.title}</strong>
-                <span className="hero-feature-cta">{rtl ? "اقرأ الخبر كاملاً" : "Lire l’article"} <Arrow size={16} /></span>
-              </span>
-            </button>
-          ) : (
-            <>
-              <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" /><div className="hero-glow" />
-              <div className="hero-brand-panel">
-                <BrandMark compact />
-              </div>
-            </>
-          )}
+        <div className="hero-art news-intro-art" aria-label="Tawfiq Media news intro">
+          <NewsIntroAnimation lang={lang} />
         </div>
       </section>
       <AdSlot lang={lang} placement="home_top" />
