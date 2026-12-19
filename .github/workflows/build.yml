@@ -37,6 +37,13 @@ jobs:
           publish_dir: ./dist
           publish_branch: gh-pages
           force_orphan: true
+      - name: Deploy API Worker
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.CLOUDFLARE_API_TOKEN != ''
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: e805f94f1e7bb8b5879025c83a02f8e5
+          command: deploy --config wrangler.api.jsonc
       - name: Deploy site to Cloudflare Workers Static Assets
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.CLOUDFLARE_API_TOKEN != ''
         uses: cloudflare/wrangler-action@v3
@@ -44,6 +51,6 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: e805f94f1e7bb8b5879025c83a02f8e5
           command: deploy --config wrangler.site.jsonc
-      - name: Explain skipped Cloudflare deployment
+      - name: Explain skipped Cloudflare deployments
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.CLOUDFLARE_API_TOKEN == ''
-        run: echo "::warning::Cloudflare deployment skipped because the CLOUDFLARE_API_TOKEN repository secret is not configured."
+        run: echo "::warning::Cloudflare API and site deployments were skipped because the CLOUDFLARE_API_TOKEN repository secret is not configured."
