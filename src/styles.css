@@ -295,3 +295,31 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7774ff; outline-offs
     padding: 14px;
   }
 }
+
+
+/* Public news feed */
+.public-feed-state,.public-feed-error{padding:22px;margin:26px 0;border-radius:14px;text-align:center;font-size:13px;line-height:1.8}
+.public-feed-state{background:#fff;color:#757b90;border:1px solid #e5e7ef}
+.public-feed-error{background:#fff1f0;color:#a43b35;border:1px solid #f4d2cf}
+.public-article-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:26px 0}
+.public-article-card{min-width:0;padding:22px;background:#fff;border:1px solid #e4e6ef;border-radius:16px;box-shadow:0 8px 24px rgba(15,20,61,.035)}
+.public-article-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;color:#80869a;font-size:11px}
+.public-article-card h2{margin:14px 0 8px;color:#111638;font-size:20px;line-height:1.6}
+.public-article-card p{margin:0;color:#777f94;font-size:13px;line-height:1.9;white-space:pre-line}
+.public-breaking{padding:4px 9px;border-radius:30px;color:#ad2727;background:#fff0f0;font-size:10px;font-weight:900}
+.public-read-link{display:inline-flex;align-items:center;gap:8px;margin-top:17px;padding:0;border:0;background:transparent;color:#302bd1;font:inherit;font-size:12px;font-weight:900;cursor:pointer}
+.public-read-link:disabled{opacity:.6;cursor:wait}
+.public-back-button{margin-bottom:20px}
+.public-article-detail{padding:clamp(20px,5vw,38px);margin:10px 0 45px;background:#fff;border:1px solid #e4e6ef;border-radius:18px}
+.public-article-detail h1{margin:18px 0;color:#111638;font-size:clamp(28px,6vw,44px);line-height:1.55}
+.public-article-excerpt{margin:0 0 25px;color:#70788e;font-size:17px;line-height:2}
+.public-article-body{color:#29314d;font-size:16px;line-height:2.2;white-space:pre-line}
+.public-article-body p{margin:0 0 18px}
+@media(max-width:680px){
+ .public-article-grid{grid-template-columns:1fr;gap:12px}
+ .public-article-card{padding:18px}
+ .public-article-card h2{font-size:18px}
+ .public-article-detail{border-radius:14px}
+ .public-article-excerpt{font-size:15px}
+ .public-article-body{font-size:14px;line-height:2.05}
+}
