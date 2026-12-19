@@ -973,3 +973,24 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
 
+
+/* Article collection pagination */
+.article-collection { display: grid; gap: 26px; }
+.article-load-more { display: grid; justify-items: center; gap: 8px; padding-top: 6px; }
+.article-load-more-button {
+  min-height: 46px;
+  min-width: min(280px, 100%);
+  justify-content: center;
+  gap: 10px;
+  border-color: #cfd2f0;
+  color: var(--brand-royal);
+  background: #fff;
+  box-shadow: 0 8px 20px rgba(8,13,70,.045);
+}
+.article-load-more-button:hover:not(:disabled) {
+  border-color: #aeb4ff;
+  color: var(--brand-deep);
+  background: var(--brand-soft);
+  transform: translateY(-1px);
+}
+.article-load-more > p { margin: 0; color: #a13c48; font-size: 11px; }
