@@ -1,38 +1,54 @@
 # Facebook Page auto-sync
 
-This integration accepts Meta Page feed webhooks and imports newly published Page posts into D1 as published Arabic articles. Facebook video posts are also attached through the existing external-video table. Imports are deduplicated by the Facebook post ID.
+## What the integration does
 
-## Callback
+New posts published on Facebook Page `61568465128849` are delivered to the Cloudflare Worker through Meta Page webhooks and imported into Tawfiq Media as published Arabic news items. A Facebook post ID is used for deduplication. Facebook video posts retain their original post link.
 
-`https://tawfiq-media.net/api/integrations/facebook/webhook`
+## One-time Meta app setup
 
-Configure the Meta Webhooks product for the **Page** object and subscribe to the **feed** field.
+1. Sign in to Meta for Developers with the Facebook account that manages the Page.
+2. Create an app named **Tawfiq Media**.
+3. Select the Content management use case **Manage everything on your Page** when offered.
+4. In App settings → Basic, copy the App ID and App Secret.
+5. In the app's Facebook Login / OAuth settings, add this exact Valid OAuth Redirect URI:
+   `https://tawfiq-media.net/api/integrations/facebook/callback`
+6. Add `tawfiq-media.net` as an App Domain if the dashboard requests it.
+7. Open Webhooks, select the **Page** object and subscribe the **feed** field.
+8. In the Facebook Page sync panel in Tawfiq Media admin, enter the App ID and App Secret and save. The App Secret is encrypted by the Worker before storage.
+9. Press **Connect Facebook Page** and approve the Page permissions in Meta's official consent screen. The server then exchanges the authorization code, finds Page `61568465128849`, and subscribes the app to the Page `feed` field.
 
-## Worker secrets / variables
+## Permissions
 
-Set these on the `tawfiq-media-api` Worker. Never commit access tokens or app secrets to Git:
+The OAuth request asks only for:
+- `pages_show_list`
+- `pages_read_engagement`
+- `pages_read_user_content`
+- `pages_manage_metadata`
 
-- `META_APP_SECRET` — App Secret from Meta for webhook signature verification (secret).
-- `META_WEBHOOK_VERIFY_TOKEN` — a private verification string you choose (secret).
-- `FACEBOOK_PAGE_ACCESS_TOKEN` — Page access token (secret). For reading Page-owned posts, Meta documents `pages_read_engagement` and `pages_read_user_content`; for the Page `feed` webhook subscription, it documents `pages_manage_metadata` and `pages_show_list`.
-- `FACEBOOK_PAGE_ID` — `61568465128849`.
-- `META_GRAPH_VERSION` — optional; defaults to `v27.0`.
+Meta documents that Page feed webhook subscription requires `pages_manage_metadata` and `pages_show_list`, and a Page access token requested from a person with the `CREATE_CONTENT`, `MANAGE`, or `MODERATE` Page task. Reading Page-owned content requires the relevant Page reading permissions.
 
-For Page feed webhook subscription Meta documents `pages_manage_metadata` and `pages_show_list`; the Page access token must belong to someone with a suitable Page task such as CREATE_CONTENT, MANAGE, or MODERATE. Reading the Page feed is subject to Meta's Page access rules and granted permissions.
+## Webhook endpoint
 
-## Page subscription
+- Callback URL: `https://tawfiq-media.net/api/integrations/facebook/webhook`
+- Verify Token: displayed securely in the Facebook Page sync panel in the admin dashboard.
+- Object: `Page`
+- Field: `feed`
 
-After configuring the Page object and `feed` field in the Meta app, the app must also be subscribed at the Page level. Meta documents a `POST` to `/{page-id}/subscribed_apps` with `subscribed_fields=feed` and the Page access token. The token owner must have the Page task `CREATE_CONTENT`, `MANAGE`, or `MODERATE`. This step is required before Meta sends feed notifications.
+The callback verifies Meta's `X-Hub-Signature-256` header using the encrypted App Secret. The verification token is derived from the Worker-only encryption secret and is shown only to an authenticated super administrator.
 
-## D1 migration
+## Storage and security
 
-Apply `migrations/0002_facebook_social_imports.sql` to the project's D1 database before enabling the webhook.
+- D1 stores the app ID and AES-GCM encrypted App Secret and Page access token.
+- `FACEBOOK_CREDENTIALS_ENCRYPTION_KEY` is a Cloudflare Worker secret and is never stored in the repository.
+- OAuth state is random, single-use, expires after ten minutes, and is stored as a SHA-256 hash.
+- The Page token is never returned to the browser.
+- D1 migrations: `0002_facebook_social_imports.sql` and `0003_facebook_oauth_credentials.sql`.
 
-## Behavior and limits
+## Current scope
 
-- Only newly added Page posts (`feed` / `item=post` / `verb=add`) are imported; reactions, comments, edits, and deletions are ignored.
-- Posts explicitly marked unpublished are skipped.
-- Arabic text and a source link are imported. Posts without message text get a generated fallback title/body.
-- Facebook video posts are linked using the post permalink. Facebook images are not copied into R2 by this first version.
-- Failed imports can be retried when Meta redelivers the same event.
-- The webhook rejects requests whose `X-Hub-Signature-256` does not match the configured App Secret.
+- Newly added Page posts are imported as published Arabic articles.
+- Posts with no text use a generated fallback title and message.
+- Facebook video posts are linked as external videos.
+- Facebook image attachments are not copied into R2 in this version.
+- Edits, deletes, reactions and comments are not synchronized in this first version.
+- Existing posts are not backfilled; the integration starts with new posts received after the Page is connected.
