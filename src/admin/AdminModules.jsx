@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight, CheckCircle2, CircleAlert, ExternalLink, FileImage, ImagePlus,
+  ArrowRight, CheckCircle2, CircleAlert, ExternalLink, Facebook, FileImage, ImagePlus,
   LoaderCircle, PlayCircle, Plus, RefreshCw, Search, ShieldCheck, Trash2,
   UploadCloud, UserCog, Video, X, Pencil, Copy, Check, Link2, LockKeyhole
 } from "lucide-react";
