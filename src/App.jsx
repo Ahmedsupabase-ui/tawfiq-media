@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { BRAND, CATEGORIES, COPY, NAVIGATION } from "./data/site.js";
+import AdminPage from "./AdminPage.jsx";
 
 function BrandMark({ compact = false }) {
   return (
@@ -336,6 +337,7 @@ function Footer({ lang, copy, setPage }) {
 }
 
 export default function App() {
+  const isAdminPage = window.location.pathname.replace(/\\/+$/, "") === "/admin";
   const [lang, setLang] = useState("ar");
   const [page, setPage] = useState("home");
   const copy = COPY[lang];
@@ -359,6 +361,8 @@ export default function App() {
     if (page === "contact") return <ContactPage lang={lang} copy={copy} />;
     return <HomePage lang={lang} copy={copy} setPage={setPage} />;
   }, [page, lang, copy]);
+
+  if (isAdminPage) return <AdminPage />;
 
   return (
     <div className={`app-shell ${rtl ? "is-rtl" : "is-ltr"}`}>
