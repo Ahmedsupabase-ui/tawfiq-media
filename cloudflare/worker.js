@@ -185,15 +185,15 @@ export default {
     }
 
 
-    const adminArticlePath = url.pathname.match(/^\\/api\\/admin\\/articles\\/([^/]+)$/);
-    const adminStatusPath = url.pathname.match(/^\\/api\\/admin\\/articles\\/([^/]+)\\/status$/);
+    const adminArticlePath = url.pathname.match(/^\/api\/admin\/articles\/([^/]+)$/);
+    const adminStatusPath = url.pathname.match(/^\/api\/admin\/articles\/([^/]+)\/status$/);
     const adminArticleId = adminArticlePath
       ? decodeURIComponent(adminArticlePath[1])
       : (adminStatusPath ? decodeURIComponent(adminStatusPath[1]) : null);
     const isArticleStatusPath = Boolean(adminStatusPath);
 
 
-    const publicArticlePath = url.pathname.match(/^\\/api\\/public\\/articles(?:\\/([^/]+))?$/);
+    const publicArticlePath = url.pathname.match(/^\/api\/public\/articles(?:\/([^/]+))?$/);
     if (publicArticlePath && request.method === "GET") {
       const language = url.searchParams.get("language") === "fr" ? "fr" : "ar";
       const slug = publicArticlePath[1] ? decodeURIComponent(publicArticlePath[1]) : null;
