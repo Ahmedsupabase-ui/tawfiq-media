@@ -340,7 +340,7 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
       ).bind(articleId, slug, publishedAt),
       env.DB.prepare(
         "INSERT INTO article_translations (article_id, language, title, excerpt, body) VALUES (?, 'ar', ?, ?, ?)"
-      ).bind(articleId, title, excerpt, bodyParts.join("\n")),
+      ).bind(articleId, title, excerpt, bodyParts.join("\n\n")),
       env.DB.prepare(
         "UPDATE social_imports SET article_id=?, external_url=?, status='imported', error_code=NULL, updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=?"
       ).bind(articleId, postUrl || null, postId),
