@@ -46,10 +46,13 @@ The callback verifies Meta's `X-Hub-Signature-256` header using the encrypted Ap
 
 ## Current scope
 
-- Newly added Page posts are imported as published Arabic articles.
-- Posts with no text use a generated fallback title and message.
-- The first accessible Facebook image is copied to R2 as the article cover after checking its host, MIME type, signature, and size.
-- Standard Facebook video posts are linked as external videos. Reels are not guaranteed: Meta documents that the Page Post endpoint does not return Reels, which require the Page VideoReels edge.
-- Facebook image attachments are not copied into R2 in this version.
+- Newly added, published Page posts are imported immediately as published Arabic articles; no editorial approval is required in this flow.
+- The first accessible Facebook image is copied to R2 as the article cover after checking its host, MIME type, file signature, and size.
+- The first line of the post becomes the headline, the opening text becomes the excerpt, and the remaining text is displayed in the article body. The original Facebook permalink is retained as the source.
+- Standard Page video posts are imported into the article. When Meta returns a Page-owned MP4 source URL to the authorized Page administrator, and the file is no larger than 80 MB, the Worker copies it into R2 and the website plays it using its own HTML5 video player with byte-range seeking.
+- When Meta does not return a downloadable video source, the article still retains an embedded Facebook player when a valid post permalink is available; that media remains hosted by Facebook rather than being copied into the site's storage.
+- Reels are not yet guaranteed. Meta's current Page Post documentation says the Page Post endpoint does not return Reels, while the Page VideoReels edge is documented as not supporting reads. A separate supported retrieval path is required before promising local Reels files.
+- Image attachments beyond the first accessible cover image are not copied in this version.
 - Edits, deletes, reactions and comments are not synchronized in this first version.
-- Existing posts are not backfilled; the integration starts with new posts received after the Page is connected.
+- Existing posts are not backfilled; synchronization begins with new feed events after the Page is connected.
+- The category is selected using a lightweight Arabic/French keyword classifier; uncertain or unrecognized topics default to national news.
