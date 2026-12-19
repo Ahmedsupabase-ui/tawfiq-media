@@ -200,6 +200,122 @@ function HomePage({ lang, copy, setPage }) {
   );
 }
 
+const PUBLIC_API = (import.meta.env.VITE_TAWFIQ_API_URL || "https://tawfiq-media-api.tawfiq-media-news.workers.dev").replace(/\\/$/, "");
+
+function formatPublicDate(value, lang) {
+  if (!value) return "";
+  const date = new Date(value.includes("T") ? value : value.replace(" ", "T") + "Z");
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(lang === "ar" ? "ar-MR" : "fr-FR", { dateStyle: "medium" }).format(date);
+}
+
+function ArticleFeed({ lang, copy, categorySlug = null, title, text, tag, Icon, setPage }) {
+  const rtl = lang === "ar";
+  const [articles, setArticles] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setLoading(true);
+    setError("");
+    setSelected(null);
+    const params = new URLSearchParams({ language: lang, limit: "30" });
+    if (categorySlug) params.set("category", categorySlug);
+    fetch(PUBLIC_API + "/api/public/articles?" + params.toString(), { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "news_fetch_failed");
+        return data;
+      })
+      .then((data) => { if (active) setArticles(Array.isArray(data.articles) ? data.articles : []); })
+      .catch((err) => {
+        if (active && err.name !== "AbortError") setError(rtl ? "تعذر تحميل الأخبار الآن. حاول تحديث الصفحة." : "Impossible de charger les actualités. Réessayez.");
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; controller.abort(); };
+  }, [lang, categorySlug, rtl]);
+
+  async function openArticle(item) {
+    setDetailLoading(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({ language: lang });
+      const response = await fetch(PUBLIC_API + "/api/public/articles/" + encodeURIComponent(item.slug) + "?" + params.toString());
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.article) throw new Error(data.error || "article_not_found");
+      setSelected(data.article);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch {
+      setError(rtl ? "تعذر فتح الخبر. حاول مرة أخرى." : "Impossible d’ouvrir l’article.");
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  if (selected) {
+    return (
+      <main className="inner-page container">
+        <button className="button-quiet public-back-button" onClick={() => setSelected(null)}>
+          {rtl ? "العودة إلى الأخبار" : "Retour aux actualités"} {rtl ? <ArrowRight size={17}/> : <ArrowLeft size={17}/>}
+        </button>
+        <article className="public-article-detail">
+          <div className="public-article-meta">
+            {selected.is_breaking ? <span className="public-breaking">{rtl ? "خبر عاجل" : "URGENT"}</span> : null}
+            <span>{rtl ? selected.category_ar : selected.category_fr}</span>
+            <time>{formatPublicDate(selected.published_at, lang)}</time>
+          </div>
+          <h1>{selected.title}</h1>
+          {selected.excerpt && <p className="public-article-excerpt">{selected.excerpt}</p>}
+          <div className="public-article-body" dir={selected.content_language === "fr" ? "ltr" : "rtl"}>
+            {(selected.body || "").split(/\\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+          </div>
+        </article>
+      </main>
+    );
+  }
+
+  return (
+    <main className="inner-page container">
+      <div className="page-intro">
+        <div className="page-intro-icon"><Icon size={26}/></div>
+        <span className="eyebrow">{tag}</span>
+        <h1>{title}</h1>
+        <p>{text}</p>
+      </div>
+      {error && <div className="public-feed-error" role="alert">{error}</div>}
+      {loading ? (
+        <div className="public-feed-state">{rtl ? "جارٍ تحميل الأخبار…" : "Chargement des actualités…"}</div>
+      ) : articles.length === 0 ? (
+        <EmptyState copy={copy} rtl={rtl} icon={Icon}/>
+      ) : (
+        <section className="public-article-grid" aria-label={title}>
+          {articles.map((article) => (
+            <article className="public-article-card" key={article.id}>
+              <div className="public-article-meta">
+                {article.is_breaking ? <span className="public-breaking">{rtl ? "عاجل" : "URGENT"}</span> : null}
+                <span>{rtl ? article.category_ar : article.category_fr}</span>
+                <time>{formatPublicDate(article.published_at, lang)}</time>
+              </div>
+              <h2>{article.title}</h2>
+              {article.excerpt && <p>{article.excerpt}</p>}
+              <button className="public-read-link" type="button" onClick={() => openArticle(article)} disabled={detailLoading}>
+                {detailLoading ? (rtl ? "جارٍ الفتح…" : "Ouverture…") : (rtl ? "اقرأ الخبر" : "Lire l’article")}
+                {rtl ? <ArrowLeft size={16}/> : <ArrowRight size={16}/>}
+              </button>
+            </article>
+          ))}
+        </section>
+      )}
+      <button className="button-quiet back-button" onClick={() => setPage("home")}>
+        {copy.backHome} {rtl ? <ArrowRight size={17}/> : <ArrowLeft size={17}/>}
+      </button>
+    </main>
+  );
+}
+
 function ListingPage({ lang, copy, page, setPage }) {
   const rtl = lang === "ar";
   const details = {
@@ -209,18 +325,13 @@ function ListingPage({ lang, copy, page, setPage }) {
     videos: { title: copy.videos, text: copy.videosText, icon: Play, tag: rtl ? "مكتبة الفيديو" : "VIDÉOS" },
   }[page];
   const Icon = details.icon;
+  if (page === "news") return <ArticleFeed lang={lang} copy={copy} title={details.title} text={details.text} tag={details.tag} Icon={Icon} setPage={setPage}/>;
+  if (page === "reports") return <ArticleFeed lang={lang} copy={copy} categorySlug="investigations" title={details.title} text={details.text} tag={details.tag} Icon={Icon} setPage={setPage}/>;
   return (
     <main className="inner-page container">
-      <div className="page-intro">
-        <div className="page-intro-icon"><Icon size={26} /></div>
-        <span className="eyebrow">{details.tag}</span>
-        <h1>{details.title}</h1>
-        <p>{details.text}</p>
-      </div>
-      <EmptyState copy={copy} rtl={rtl} icon={Icon} />
-      <button className="button-quiet back-button" onClick={() => setPage("home")}>
-        {copy.backHome} {rtl ? <ArrowRight size={17} /> : <ArrowLeft size={17} />}
-      </button>
+      <div className="page-intro"><div className="page-intro-icon"><Icon size={26}/></div><span className="eyebrow">{details.tag}</span><h1>{details.title}</h1><p>{details.text}</p></div>
+      <EmptyState copy={copy} rtl={rtl} icon={Icon}/>
+      <button className="button-quiet back-button" onClick={() => setPage("home")}>{copy.backHome} {rtl ? <ArrowRight size={17}/> : <ArrowLeft size={17}/>}</button>
     </main>
   );
 }
@@ -228,20 +339,8 @@ function ListingPage({ lang, copy, page, setPage }) {
 function CategoryPage({ lang, copy, slug, setPage }) {
   const rtl = lang === "ar";
   const category = CATEGORIES.find((item) => item.slug === slug);
-  if (!category) return <ListingPage lang={lang} copy={copy} page="news" setPage={setPage} />;
-  return (
-    <main className="inner-page container">
-      <div className="page-intro">
-        <span className="eyebrow">{copy.section} · {category.number}</span>
-        <h1>{category[lang]}</h1>
-        <p>{rtl ? "تابع آخر المواد المنشورة في هذا القسم." : "Retrouvez les dernières publications de cette rubrique."}</p>
-      </div>
-      <EmptyState copy={{ ...copy, noContentText: copy.noArticlesYet }} rtl={rtl} />
-      <button className="button-quiet back-button" onClick={() => setPage("home")}>
-        {copy.backHome} {rtl ? <ArrowRight size={17} /> : <ArrowLeft size={17} />}
-      </button>
-    </main>
-  );
+  if (!category) return <ListingPage lang={lang} copy={copy} page="news" setPage={setPage}/>;
+  return <ArticleFeed lang={lang} copy={copy} categorySlug={slug} title={category[lang]} text={rtl ? "تابع آخر المواد المنشورة في هذا القسم." : "Retrouvez les dernières publications de cette rubrique."} tag={`${copy.section} · ${category.number}`} Icon={Newspaper} setPage={setPage}/>;
 }
 
 function AboutPage({ lang, copy }) {
