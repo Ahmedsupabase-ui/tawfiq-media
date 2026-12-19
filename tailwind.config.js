@@ -4,10 +4,12 @@ export default {
   theme: {
     extend: {
       colors: {
-        midnight: "#080d2d",
-        royal: "#171c91",
-        electric: "#3029dc",
-        paper: "#f5f6fb",
+        midnight: "#080d46",
+        deep: "#11165b",
+        royal: "#2629b8",
+        electric: "#3941df",
+        lilac: "#777cff",
+        paper: "#f6f7fc",
       },
       fontFamily: {
         sans: ['"Noto Sans Arabic"', '"Segoe UI"', "Tahoma", "Arial", "sans-serif"],
