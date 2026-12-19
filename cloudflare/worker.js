@@ -171,6 +171,60 @@ function hasValidImageSignature(contentType, bytes) {
 function cleanString(value, maxLength) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
+
+function classifyFacebookPost(message) {
+  const text = String(message || "").toLowerCase().normalize("NFKC");
+  const rules = [
+    { id: "cat-sports", words: ["رياضة", "المنتخب", "كرة القدم", "مباراة", "فريق", "الدوري", "بطولة", "sport", "football", "match", "équipe", "championnat"] },
+    { id: "cat-economy", words: ["اقتصاد", "اقتصادية", "البنك المركزي", "سعر الصرف", "استثمار", "تجارة", "أسعار", "ميزانية", "emploi", "économie", "banque", "investissement", "commerce", "prix", "budget"] },
+    { id: "cat-politics", words: ["سياسة", "سياسي", "الرئيس", "الوزير", "الحكومة", "البرلمان", "الجمعية الوطنية", "انتخابات", "سيادة", "politique", "président", "ministre", "gouvernement", "parlement", "élection"] },
+    { id: "cat-education", words: ["تعليم", "مدرسة", "جامعة", "طلاب", "تلاميذ", "امتحان", "مسابقة", "التعليم", "éducation", "école", "université", "étudiants", "examen", "concours"] },
+    { id: "cat-culture", words: ["ثقافة", "ثقافي", "كتاب", "مهرجان", "فن", "موسيقى", "شعر", "culture", "livre", "festival", "art", "musique", "poésie"] },
+    { id: "cat-investigations", words: ["تحقيق", "تحقيقات", "ملف خاص", "تقرير معمق", "استقصائي", "enquête", "investigation", "dossier", "reportage approfondi"] },
+    { id: "cat-international", words: ["دولي", "دولية", "العالم", "الأمم المتحدة", "مجلس الأمن", "غزة", "فلسطين", "أوكرانيا", "international", "monde", "onu", "conseil de sécurité", "gaza", "palestine", "ukraine"] },
+    { id: "cat-society", words: ["مجتمع", "اجتماعي", "صحة", "مستشفى", "حريق", "حادث", "سكان", "مواطنون", "حملة", "société", "social", "santé", "hôpital", "incendie", "accident", "habitants"] }
+  ];
+  let best = { id: "cat-national", score: 0 };
+  for (const rule of rules) {
+    const score = rule.words.reduce((total, word) => total + (text.includes(word) ? 1 : 0), 0);
+    if (score > best.score) best = { id: rule.id, score };
+  }
+  return best.id;
+}
+
+async function copyFacebookVideo(env, videoUrl, postId) {
+  let parsed;
+  try { parsed = new URL(videoUrl); } catch { return null; }
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol !== "https:" || !(host === "fbcdn.net" || host.endsWith(".fbcdn.net"))) return null;
+  const response = await fetch(parsed.toString(), { headers: { Accept: "video/mp4,video/*" } });
+  if (!response.ok || !response.body) return null;
+  const contentType = (response.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "video/mp4") {
+    await response.body.cancel().catch(() => {});
+    return null;
+  }
+  const sizeBytes = Number(response.headers.get("Content-Length") || 0);
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > 80 * 1024 * 1024) {
+    await response.body.cancel().catch(() => {});
+    return null;
+  }
+  const id = crypto.randomUUID();
+  const objectKey = "editorial/facebook-video-" + id + ".mp4";
+  try {
+    await env.MEDIA_BUCKET.put(objectKey, response.body, {
+      httpMetadata: { contentType, contentDisposition: "inline" }
+    });
+  } catch {
+    await env.MEDIA_BUCKET.delete(objectKey).catch(() => {});
+    return null;
+  }
+  return {
+    id, objectKey, contentType, sizeBytes,
+    originalName: "facebook-video-" + cleanString(postId, 80) + ".mp4"
+  };
+}
+
 function isValidSlug(value) {
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) && value.length <= 120;
 }
@@ -331,13 +385,13 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
     if ((retry.meta?.changes || 0) === 0) return { imported: false, reason: "already_processing" };
   }
 
-  let uploadedCoverObjectKey = null;
+  const uploadedObjectKeys = [];
   try {
     const version = cleanString(env.META_GRAPH_VERSION || "v27.0", 20);
     const graphUrl = new URL("https://graph.facebook.com/" + version + "/" + encodeURIComponent(postId));
     graphUrl.searchParams.set(
       "fields",
-      "id,message,created_time,permalink_url,is_published,full_picture,attachments{media_type,type,url}"
+      "id,message,created_time,permalink_url,is_published,full_picture,source,attachments{media_type,type,url}"
     );
     graphUrl.searchParams.set("access_token", pageAccessToken);
     const graphResponse = await fetch(graphUrl.toString(), {
@@ -363,6 +417,7 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
     if (!bodyParts.length) bodyParts.push("منشور جديد من صفحة فيسبوك الرسمية.");
 
     const articleId = crypto.randomUUID();
+    const categoryId = classifyFacebookPost(message);
     const slug = ("facebook-" + postId.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()).slice(0, 110);
     const publishedAt = post.created_time && Number.isFinite(Date.parse(post.created_time))
       ? new Date(post.created_time).toISOString().slice(0, 19).replace("T", " ")
@@ -371,17 +426,30 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
     if (post.full_picture) {
       try {
         coverMedia = await copyFacebookCoverImage(env, post.full_picture, postId);
-        uploadedCoverObjectKey = coverMedia?.objectKey || null;
+        if (coverMedia?.objectKey) uploadedObjectKeys.push(coverMedia.objectKey);
       } catch {
         coverMedia = null;
-        uploadedCoverObjectKey = null;
+      }
+    }
+
+    const attachments = post.attachments?.data || [];
+    const hasVideo = Boolean(post.source) || attachments.some((attachment) =>
+      /video|reel/i.test(String(attachment.media_type || attachment.type || ""))
+    );
+    let videoMedia = null;
+    if (hasVideo && post.source) {
+      try {
+        videoMedia = await copyFacebookVideo(env, post.source, postId);
+        if (videoMedia?.objectKey) uploadedObjectKeys.push(videoMedia.objectKey);
+      } catch {
+        videoMedia = null;
       }
     }
 
     const statements = [
       env.DB.prepare(
-        "INSERT INTO articles (id, slug, status, is_breaking, is_featured, published_at, cover_media_id) VALUES (?, ?, 'published', 0, 0, ?, ?)"
-      ).bind(articleId, slug, publishedAt, coverMedia?.id || null),
+        "INSERT INTO articles (id, slug, category_id, status, is_breaking, is_featured, published_at, cover_media_id) VALUES (?, ?, ?, 'published', 0, 0, ?, ?)"
+      ).bind(articleId, slug, categoryId, publishedAt, coverMedia?.id || null),
       env.DB.prepare(
         "INSERT INTO article_translations (article_id, language, title, excerpt, body) VALUES (?, 'ar', ?, ?, ?)"
       ).bind(articleId, title, excerpt, bodyParts.join("\n\n")),
@@ -401,23 +469,24 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
       );
     }
 
-    const attachments = post.attachments?.data || [];
-    const hasVideo = attachments.some((attachment) =>
-      /video|reel/i.test(String(attachment.media_type || attachment.type || ""))
-    );
-    if (hasVideo && postUrl) {
+    if (videoMedia) {
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO media (id, object_key, original_name, content_type, size_bytes, alt_ar, alt_fr) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind(videoMedia.id, videoMedia.objectKey, videoMedia.originalName, videoMedia.contentType, videoMedia.sizeBytes, title, title)
+      );
+    }
+    if (hasVideo && (videoMedia || postUrl)) {
       statements.push(
         env.DB.prepare(
           "INSERT INTO videos (id, article_id, provider, external_url, external_id, title) VALUES (?, ?, 'facebook', ?, ?, ?)"
-        ).bind(crypto.randomUUID(), articleId, postUrl, postId, title)
+        ).bind(crypto.randomUUID(), articleId, videoMedia ? ("/api/media/" + videoMedia.id) : postUrl, postId, title)
       );
     }
     await env.DB.batch(statements);
     return { imported: true, articleId };
   } catch (error) {
-    if (uploadedCoverObjectKey) {
-      await env.MEDIA_BUCKET.delete(uploadedCoverObjectKey).catch(() => {});
-    }
+    await Promise.all(uploadedObjectKeys.map((objectKey) => env.MEDIA_BUCKET.delete(objectKey).catch(() => {})));
     await env.DB.prepare(
       "UPDATE social_imports SET status='failed', error_code='facebook_import_failed', updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=?"
     ).bind(postId).run().catch(() => {});
@@ -707,15 +776,38 @@ export default {
         "SELECT object_key, content_type FROM media WHERE id = ? LIMIT 1"
       ).bind(decodeURIComponent(publicMediaPath[1])).first();
       if (!media) return json({ error: "media_not_found" }, 404, corsOrigin);
-      const object = await env.MEDIA_BUCKET.get(media.object_key);
+      let object;
+      try {
+        object = await env.MEDIA_BUCKET.get(media.object_key, {
+          range: request.headers.has("If-Range") ? undefined : request.headers
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.endsWith("(10039)")) {
+          const head = await env.MEDIA_BUCKET.head(media.object_key);
+          if (!head) return json({ error: "media_file_not_found" }, 404, corsOrigin);
+          return new Response("Range Not Satisfiable", {
+            status: 416,
+            headers: { "Content-Range": "bytes */" + head.size, "Accept-Ranges": "bytes" }
+          });
+        }
+        throw error;
+      }
       if (!object) return json({ error: "media_file_not_found" }, 404, corsOrigin);
       const headers = new Headers({
-        "Content-Type": media.content_type,
         "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
         "X-Content-Type-Options": "nosniff",
-        "Content-Disposition": "inline"
+        "Content-Disposition": "inline",
+        "Accept-Ranges": "bytes"
       });
+      object.writeHttpMetadata(headers);
       if (object.httpEtag) headers.set("ETag", object.httpEtag);
+      const range = object.range;
+      if (range && typeof range.offset === "number" && typeof range.length === "number" &&
+          range.length > 0 && range.length < object.size) {
+        const end = range.offset + range.length - 1;
+        headers.set("Content-Range", "bytes " + range.offset + "-" + end + "/" + object.size);
+        return new Response(object.body, { status: 206, headers });
+      }
       return new Response(object.body, { status: 200, headers });
     }
 
@@ -978,7 +1070,15 @@ export default {
         "LEFT JOIN article_translations fallback ON fallback.article_id=a.id AND fallback.language='ar' " +
         "ORDER BY v.sort_order, v.created_at DESC LIMIT 50"
       ).bind(language).all();
-      return json({ videos: result.results || [] }, 200, corsOrigin);
+      const videos = (result.results || []).map((video) => {
+        const isLocal = String(video.external_url || "").startsWith("/api/media/");
+        return {
+          ...video,
+          is_local: isLocal,
+          video_url: isLocal ? new URL(video.external_url, request.url).toString() : null
+        };
+      });
+      return json({ videos }, 200, corsOrigin);
     }
 
 
@@ -1007,7 +1107,18 @@ export default {
         const coverImageUrl = article.cover_media_id
           ? new URL("/api/media/" + encodeURIComponent(article.cover_media_id), request.url).toString()
           : null;
-        return json({article:{...article,cover_image_url:coverImageUrl}},200,corsOrigin);
+        const videoResult = await env.DB.prepare(
+          "SELECT id, provider, external_url, external_id, title, created_at FROM videos WHERE article_id=? ORDER BY sort_order, created_at"
+        ).bind(article.id).all();
+        const videos = (videoResult.results || []).map((video) => {
+          const isLocal = String(video.external_url || "").startsWith("/api/media/");
+          return {
+            ...video,
+            is_local: isLocal,
+            video_url: isLocal ? new URL(video.external_url, request.url).toString() : null
+          };
+        });
+        return json({article:{...article,cover_image_url:coverImageUrl,videos}},200,corsOrigin);
       }
       const rawLimit=Number.parseInt(url.searchParams.get("limit")||"30",10);
       const limit=Number.isFinite(rawLimit)?Math.min(Math.max(rawLimit,1),50):30;
@@ -1017,7 +1128,8 @@ export default {
         "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr,"+
         "COALESCE(selected.title,fallback.title) AS title,"+
         "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt,"+
-        "COALESCE(selected.language,fallback.language) AS content_language "+
+        "COALESCE(selected.language,fallback.language) AS content_language,"+
+        "(SELECT COUNT(*) FROM videos v WHERE v.article_id=a.id) AS video_count "+
         "FROM articles a LEFT JOIN categories c ON c.id=a.category_id "+
         "LEFT JOIN article_translations selected ON selected.article_id=a.id AND selected.language=? "+
         "LEFT JOIN article_translations fallback ON fallback.article_id=a.id AND fallback.language='ar' "+
