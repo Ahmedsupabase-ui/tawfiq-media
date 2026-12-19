@@ -432,7 +432,7 @@ export default {
         const encryptedSecret = await encryptFacebookCredential(env, appSecret);
         await env.DB.prepare(
           "INSERT INTO social_integrations (platform, app_id, app_secret_cipher, app_secret_iv, status) VALUES ('facebook', ?, ?, ?, 'not_connected') " +
-          "ON CONFLICT(platform) DO UPDATE SET app_id=excluded.app_id, app_secret_cipher=excluded.app_secret_cipher, app_secret_iv=excluded.app_secret_iv, updated_at=CURRENT_TIMESTAMP"
+          "ON CONFLICT(platform) DO UPDATE SET app_id=excluded.app_id, app_secret_cipher=excluded.app_secret_cipher, app_secret_iv=excluded.app_secret_iv, page_id=NULL, page_name=NULL, page_token_cipher=NULL, page_token_iv=NULL, status='not_connected', connected_at=NULL, updated_at=CURRENT_TIMESTAMP"
         ).bind(appId, encryptedSecret.cipher, encryptedSecret.iv).run();
         return json({ ok: true }, 200, corsOrigin);
       } catch {
