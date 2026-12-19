@@ -1,6 +1,8 @@
+import AdsManager from "./AdsManager.jsx";
+import AnalyticsPanel from "./AnalyticsPanel.jsx";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlertCircle, BookOpen, Check, ChevronDown, Copy, Facebook,
+  Activity, AlertCircle, BookOpen, Check, ChevronDown, Copy, Facebook, Megaphone,
   FileImage, FilePlus2, ImagePlus, LogOut, Newspaper, Play, Plus,
   RefreshCw, Save, Shield, Trash2, UploadCloud, Users, Video, X
 } from "lucide-react";
@@ -101,6 +103,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   const [teamUsers, setTeamUsers] = useState([]);
   const [teamRoles, setTeamRoles] = useState([]);
   const [facebook, setFacebook] = useState(null);
+  const [facebookImports, setFacebookImports] = useState([]);
 
   const [articleId, setArticleId] = useState("");
   const [articleForm, setArticleForm] = useState(EMPTY_ARTICLE);
@@ -124,6 +127,8 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
     if (isSuperAdmin) {
       items.push({ id: "users", label: "حسابات الفريق", icon: Shield });
       items.push({ id: "facebook", label: "فيسبوك", icon: Facebook });
+      items.push({ id: "ads", label: "الإعلانات", icon: Megaphone });
+      items.push({ id: "analytics", label: "الإحصائيات", icon: Activity });
     }
     return items;
   }, [canManageVideos, canManageMedia, canManageAuthors, isSuperAdmin]);
@@ -161,9 +166,13 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   }
 
   async function loadFacebook() {
-    const data = await apiRequest("/api/admin/integrations/facebook/status");
+    const [data, history] = await Promise.all([
+      apiRequest("/api/admin/integrations/facebook/status"),
+      apiRequest("/api/admin/integrations/facebook/imports")
+    ]);
     setFacebook(data);
     setFacebookAppId(data.appId || "");
+    setFacebookImports(Array.isArray(history.imports) ? history.imports : []);
   }
 
   async function refreshAll() {
@@ -579,12 +588,17 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
             <p className="cms-fb-instructions">بعد ربط الصفحة، أضف Webhook من لوحة تطبيق Meta، واختر كائن Page ثم اشترك في حقل feed حتى تُستورد المنشورات الجديدة تلقائيًا إلى أخبار الموقع.</p>
             <div className="cms-copy-field"><label>رابط Webhook</label><code dir="ltr">{facebook?.callbackUrl || "https://api.tawfiq-media.net/api/integrations/facebook/webhook"}</code><button onClick={() => copyValue(facebook?.callbackUrl || "https://api.tawfiq-media.net/api/integrations/facebook/webhook")}><Copy size={14} /> نسخ</button></div>
             <div className="cms-copy-field"><label>Verify Token</label><code dir="ltr">{facebook?.verificationToken || "يظهر بعد تهيئة مفتاح التشفير على الخادم"}</code>{facebook?.verificationToken && <button onClick={() => copyValue(facebook.verificationToken)}><Copy size={14} /> نسخ</button>}</div>
-            <div className="cms-copy-field"><label>OAuth Redirect URI</label><code dir="ltr">https://tawfiq-media.net/api/integrations/facebook/callback</code><button onClick={() => copyValue("https://tawfiq-media.net/api/integrations/facebook/callback")}><Copy size={14} /> نسخ</button></div>
+            <div className="cms-copy-field"><label>OAuth Redirect URI</label><code dir="ltr">https://api.tawfiq-media.net/api/integrations/facebook/callback</code><button onClick={() => copyValue("https://api.tawfiq-media.net/api/integrations/facebook/callback")}><Copy size={14} /> نسخ</button></div>
             <div className="cms-fb-note"><strong>مهم:</strong> يتطلب التفعيل تطبيق Meta بصلاحيات قراءة منشورات الصفحة وإدارة Webhook، ثم إكمال موافقة مدير الصفحة. لن يتم تفعيل الاستيراد قبل نجاح هذه الخطوات.</div>
+            <div className="cms-import-history"><div className="cms-panel-heading"><div><span className="cms-eyebrow">سجل الربط</span><h2>آخر المنشورات المستوردة</h2></div><RefreshCw size={18}/></div>
+              {!facebookImports.length ? <p className="cms-hint">لا توجد منشورات مستوردة حتى الآن.</p> : facebookImports.map((item) => <div className="cms-import-row" key={item.id}><div><strong>{item.article_title || item.external_post_id}</strong><small>{item.created_at}</small></div><span className={"cms-import-state is-" + item.status}>{({imported:"تم الاستيراد",skipped:"تم التجاهل",failed:"فشل",processing:"قيد المعالجة"})[item.status] || item.status}</span>{item.external_url && <a href={item.external_url} target="_blank" rel="noreferrer">فتح المصدر</a>}</div>)}
+            </div>
             {facebook?.connected && <p className="cms-fb-last-sync">آخر مزامنة: {facebook.page?.lastSyncAt || "لم تسجل مزامنة بعد"}</p>}
           </section>
         </div>
       )}
+      {!loading && tab === "ads" && isSuperAdmin && <AdsManager />}
+      {!loading && tab === "analytics" && isSuperAdmin && <AnalyticsPanel />}
     </section>
   );
 }
