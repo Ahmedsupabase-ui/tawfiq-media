@@ -227,11 +227,11 @@ export default {
       ? decodeURIComponent(adminArticlePath[1])
       : (adminStatusPath ? decodeURIComponent(adminStatusPath[1]) : null);
     const isArticleStatusPath = Boolean(adminStatusPath);
-    const adminVideoPath = url.pathname.match(/^\\/api\\/admin\\/videos\\/([^/]+)$/);
-    const adminMediaPath = url.pathname.match(/^\\/api\\/admin\\/media\\/([^/]+)$/);
-    const adminTeamUserPath = url.pathname.match(/^\\/api\\/admin\\/team\\/users\\/([^/]+)$/);
-    const adminTeamRolesPath = url.pathname.match(/^\\/api\\/admin\\/team\\/users\\/([^/]+)\\/roles$/);
-    const publicMediaPath = url.pathname.match(/^\\/api\\/media\\/([^/]+)$/);
+    const adminVideoPath = url.pathname.match(/^\/api\/admin\/videos\/([^/]+)$/);
+    const adminMediaPath = url.pathname.match(/^\/api\/admin\/media\/([^/]+)$/);
+    const adminTeamUserPath = url.pathname.match(/^\/api\/admin\/team\/users\/([^/]+)$/);
+    const adminTeamRolesPath = url.pathname.match(/^\/api\/admin\/team\/users\/([^/]+)\/roles$/);
+    const publicMediaPath = url.pathname.match(/^\/api\/media\/([^/]+)$/);
 
     if (publicMediaPath && request.method === "GET") {
       const media = await env.DB.prepare(
