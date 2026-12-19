@@ -17,6 +17,8 @@ import {
   Play,
   Radio,
   Search,
+  Users,
+  UserRound,
   Send,
   X,
 } from "lucide-react";
@@ -245,6 +247,69 @@ function CategoryPage({ lang, copy, slug, setPage }) {
   );
 }
 
+function TeamPage({ lang, copy }) {
+  const rtl = lang === "ar";
+  const [members, setMembers] = useState([]);
+  const [status, setStatus] = useState("loading");
+
+  useEffect(() => {
+    let active = true;
+    setStatus("loading");
+    fetch(`https://api.tawfiq-media.net/api/public/team?language=${lang}`, {
+      headers: { Accept: "application/json" }
+    })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "team_unavailable");
+        return payload;
+      })
+      .then((payload) => {
+        if (!active) return;
+        setMembers(Array.isArray(payload.members) ? payload.members : []);
+        setStatus("ready");
+      })
+      .catch(() => {
+        if (active) setStatus("error");
+      });
+    return () => { active = false; };
+  }, [lang]);
+
+  return (
+    <main className="inner-page container">
+      <div className="page-intro">
+        <div className="page-intro-icon"><Users size={26} /></div>
+        <span className="eyebrow">{copy.team}</span>
+        <h1>{copy.teamTitle}</h1>
+        <p>{copy.teamText}</p>
+      </div>
+      {status === "loading" && <div className="team-message">{rtl ? "جارٍ تحميل أعضاء الطاقم…" : "Chargement de l’équipe…"}</div>}
+      {status === "error" && <div className="team-message team-message--error">{copy.teamError}</div>}
+      {status === "ready" && members.length === 0 && (
+        <div className="team-message">
+          <Users size={28} />
+          <strong>{rtl ? "لم تتم إضافة أعضاء الطاقم بعد" : "L’équipe n’a pas encore été renseignée"}</strong>
+          <p>{copy.teamEmpty}</p>
+        </div>
+      )}
+      {status === "ready" && members.length > 0 && (
+        <div className="team-grid">
+          {members.map((member) => (
+            <article className="team-card" key={member.id}>
+              <div className="team-avatar">
+                {member.avatar_url
+                  ? <img src={member.avatar_url} alt={member.display_name} loading="lazy" />
+                  : <UserRound size={34} />}
+              </div>
+              <h2>{member.display_name}</h2>
+              {member.bio && <p>{member.bio}</p>}
+            </article>
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}
+
 function AboutPage({ lang, copy }) {
   const rtl = lang === "ar";
   return (
@@ -357,6 +422,7 @@ export default function App() {
   const content = useMemo(() => {
     if (page.startsWith("category:")) return <CategoryPage lang={lang} copy={copy} slug={page.split(":")[1]} setPage={setPage} />;
     if (["news", "reports", "programs", "videos"].includes(page)) return <ListingPage lang={lang} copy={copy} page={page} setPage={setPage} />;
+    if (page === "team") return <TeamPage lang={lang} copy={copy} />;
     if (page === "about") return <AboutPage lang={lang} copy={copy} />;
     if (page === "contact") return <ContactPage lang={lang} copy={copy} />;
     return <HomePage lang={lang} copy={copy} setPage={setPage} />;
