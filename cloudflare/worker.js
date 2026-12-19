@@ -395,7 +395,9 @@ export default {
         }
       });
     }
-    if (requestOrigin && !corsOrigin) return json({ error: "origin_not_allowed" }, 403);
+    const isMetaCallback = url.pathname === "/api/integrations/facebook/callback" && request.method === "GET";
+    const isMetaWebhook = url.pathname === "/api/integrations/facebook/webhook";
+    if (requestOrigin && !corsOrigin && !isMetaCallback && !isMetaWebhook) return json({ error: "origin_not_allowed" }, 403);
 
 
     if (url.pathname === "/api/admin/integrations/facebook/status" && request.method === "GET") {
