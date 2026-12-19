@@ -991,7 +991,7 @@ export default {
       const categorySlug = url.searchParams.get("category");
       if (slug) {
         const article = await env.DB.prepare(
-          "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.cover_media_id,'/api/media/' || a.cover_media_id AS cover_image_url," +
+          "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.cover_media_id," +
           "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr," +
           "COALESCE(selected.title,fallback.title) AS title," +
           "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt," +
@@ -1004,7 +1004,10 @@ export default {
           "AND (selected.article_id IS NOT NULL OR fallback.article_id IS NOT NULL) LIMIT 1"
         ).bind(language,slug).first();
         if (!article) return json({error:"article_not_found"},404,corsOrigin);
-        return json({article},200,corsOrigin);
+        const coverImageUrl = article.cover_media_id
+          ? new URL("/api/media/" + encodeURIComponent(article.cover_media_id), request.url).toString()
+          : null;
+        return json({article:{...article,cover_image_url:coverImageUrl}},200,corsOrigin);
       }
       const rawLimit=Number.parseInt(url.searchParams.get("limit")||"30",10);
       const limit=Number.isFinite(rawLimit)?Math.min(Math.max(rawLimit,1),50):30;
@@ -1023,7 +1026,13 @@ export default {
         " ORDER BY a.is_breaking DESC,a.is_featured DESC,a.published_at DESC LIMIT ?";
       const query=env.DB.prepare(sql);
       const result=categorySlug?await query.bind(language,categorySlug,limit).all():await query.bind(language,limit).all();
-      return json({articles:result.results||[]},200,corsOrigin);
+      const articles=(result.results||[]).map((article)=>({
+        ...article,
+        cover_image_url:article.cover_media_id
+          ? new URL("/api/media/" + encodeURIComponent(article.cover_media_id),request.url).toString()
+          : null
+      }));
+      return json({articles},200,corsOrigin);
     }
 
     if (url.pathname === "/api/admin/article" && request.method === "GET") {
