@@ -176,6 +176,17 @@ function HomePage({ lang, copy, setPage }) {
 
       <HomeLatest lang={lang} copy={copy} setPage={setPage} />
 
+      <section className="partner-promo container" aria-label={rtl ? "الإعلانات والشراكات" : "Publicité et partenariats"}>
+        <div className="partner-promo-copy">
+          <span className="partner-promo-kicker">{rtl ? "مساحة للإعلان والشراكة" : "PUBLICITÉ & PARTENARIATS"}</span>
+          <h2>{rtl ? "اجعل علامتك التجارية أقرب إلى جمهور التوفيق ميديا." : "Rapprochez votre marque du public de Tawfiq Media."}</h2>
+          <p>{rtl ? "مساحة مخصصة لإعلانات الشركات والمؤسسات والمبادرات، مع إبراز واضح للمحتوى الإعلاني." : "Un espace dédié aux entreprises, institutions et initiatives, avec une identification claire des contenus sponsorisés."}</p>
+        </div>
+        <a className="partner-promo-link" href={`https://wa.me/${BRAND.phoneInternational.replace("+", "")}?text=${encodeURIComponent(rtl ? "السلام عليكم، أود الاستفسار عن الإعلان والشراكة مع التوفيق ميديا." : "Bonjour, je souhaite obtenir des informations sur la publicité et les partenariats avec Tawfiq Media.")}`} target="_blank" rel="noreferrer">
+          {rtl ? "اطلب مساحة إعلانية" : "Demander un espace publicitaire"} <ArrowUpLeft size={17}/>
+        </a>
+      </section>
+
       <section className="editorial-strip container">
         <div className="editorial-strip-icon"><Radio size={26} /></div>
         <div>
