@@ -994,3 +994,96 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   transform: translateY(-1px);
 }
 .article-load-more > p { margin: 0; color: #a13c48; font-size: 11px; }
+
+/* Official transparent logo lockups: no square bitmap tile or nested white plate. */
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 0;
+  flex-direction: row;
+  gap: 0;
+}
+.brand-image {
+  display: block;
+  flex: 0 1 auto;
+  width: clamp(138px, 16vw, 184px);
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 320 / 114;
+  border-radius: 0;
+  background-color: var(--brand-midnight, #080d46);
+  -webkit-mask: url("/tawfiq-logo-mask.webp") center / contain no-repeat;
+  mask: url("/tawfiq-logo-mask.webp") center / contain no-repeat;
+}
+.brand-lockup--light .brand-image,
+.site-footer .brand-image {
+  background-color: #fff;
+}
+.brand-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+.site-header .brand-image {
+  width: clamp(142px, 16vw, 184px);
+}
+.site-footer .brand-image {
+  width: 178px;
+}
+.brand-lockup--compact {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.brand-lockup--compact .brand-image {
+  width: min(350px, 78%);
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 320 / 114;
+  background-color: #fff;
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 8px 22px rgba(0,0,0,.12));
+}
+.hero-emblem {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 190px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  flex-direction: row;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.hero-emblem .brand-lockup--compact .brand-image {
+  width: min(360px, 78%);
+}
+.hero-feature-placeholder .brand-lockup--compact .brand-image {
+  width: min(310px, 76%);
+}
+
+@media (max-width: 680px) {
+  .masthead { min-height: 78px; }
+  .site-header .brand-image { width: clamp(126px, 38vw, 148px); }
+  .site-footer .brand-image { width: 164px; }
+  .brand-lockup--compact .brand-image {
+    width: min(282px, 76vw);
+    max-height: none;
+  }
+  .hero-emblem { min-height: 170px; }
+  .hero-emblem .brand-lockup--compact .brand-image { width: min(286px, 78vw); }
+  .hero-art { min-height: 245px; padding: 12px; }
+  .hero-feature-placeholder .brand-lockup--compact .brand-image { width: min(260px, 72vw); }
+}

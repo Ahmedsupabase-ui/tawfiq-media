@@ -16,10 +16,11 @@ async function getApi(path) {
   return payload;
 }
 
-function BrandMark({ compact = false }) {
+function BrandMark({ compact = false, inverse = false }) {
+  const light = compact || inverse;
   return (
-    <div className={"brand-lockup" + (compact ? " brand-lockup--compact" : "")}>
-      <img src="/tawfiq-logo.webp" alt="التوفيق ميديا | TAWFIQ MEDIA" className="brand-image" />
+    <div className={"brand-lockup" + (compact ? " brand-lockup--compact" : "") + (light ? " brand-lockup--light" : "")}>
+      <span className="brand-image" role="img" aria-label="التوفيق ميديا | TAWFIQ MEDIA" />
     </div>
   );
 }
@@ -566,7 +567,7 @@ function Footer({ lang, copy, setPage }) {
   return (
     <footer className="site-footer">
       <div className="container footer-main">
-        <div className="footer-brand"><BrandMark /><p>{copy.footerText}</p><div className="footer-socials"><a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook /></a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle /></a></div></div>
+        <div className="footer-brand"><BrandMark inverse /><p>{copy.footerText}</p><div className="footer-socials"><a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook /></a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle /></a></div></div>
         <div className="footer-links"><h3>{rtl ? "روابط الموقع" : "Navigation"}</h3>{NAVIGATION.map((item) => <button key={item.id} onClick={() => navigate(item.id)}>{item[lang]}</button>)}</div>
         <div className="footer-contact"><h3>{copy.contact}</h3><a href={BRAND.facebook} target="_blank" rel="noreferrer"><Facebook size={16} /> Facebook</a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer"><MessageCircle size={16} /> WhatsApp</a><a href={"tel:" + BRAND.phoneInternational}><Phone size={16} /> <span dir="ltr">{BRAND.phone}</span></a></div>
       </div>
