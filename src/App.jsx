@@ -200,7 +200,7 @@ function HomePage({ lang, copy, setPage }) {
   );
 }
 
-const PUBLIC_API = (import.meta.env.VITE_TAWFIQ_API_URL || "https://tawfiq-media-api.tawfiq-media-news.workers.dev").replace(/\\/$/, "");
+const PUBLIC_API = (import.meta.env.VITE_TAWFIQ_API_URL || "https://tawfiq-media-api.tawfiq-media-news.workers.dev").replace(/\/$/, "");
 
 function formatPublicDate(value, lang) {
   if (!value) return "";
