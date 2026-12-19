@@ -75,17 +75,41 @@ export default function ArticlesManager({getToken,onBack}) {
   function newArticle(){setEditingId(null);setForm(EMPTY);setMessage("");setError("");setView("editor");}
 
   async function editArticle(item){
-    setBusy(true);setError("");
+    setEditingId(item.id);
+    setForm({
+      ...EMPTY,
+      titleAr:item.title_ar||"",
+      titleFr:item.title_fr||"",
+      slug:item.slug||"",
+      categoryId:item.category_id||"",
+      isBreaking:Boolean(item.is_breaking),
+      isFeatured:Boolean(item.is_featured)
+    });
+    setMessage("");
+    setError("");
+    setView("editor");
+    setBusy(true);
     try{
-      const data=await request("/api/admin/articles/"+encodeURIComponent(item.id));
+      const params=new URLSearchParams({id:item.id});
+      const data=await request("/api/admin/article?"+params.toString());
       const t=Object.fromEntries((data.translations||[]).map(x=>[x.language,x]));
-      setEditingId(item.id);
-      setForm({titleAr:t.ar?.title||"",titleFr:t.fr?.title||"",excerptAr:t.ar?.excerpt||"",excerptFr:t.fr?.excerpt||"",
-        bodyAr:t.ar?.body||"",bodyFr:t.fr?.body||"",slug:data.article.slug||"",categoryId:data.article.category_id||"",
-        isBreaking:Boolean(data.article.is_breaking),isFeatured:Boolean(data.article.is_featured)});
-      setMessage("");setView("editor");
-    }catch(e){setError(e.message||"تعذر فتح الخبر.");}
-    finally{setBusy(false);}
+      setForm({
+        titleAr:t.ar?.title||item.title_ar||"",
+        titleFr:t.fr?.title||item.title_fr||"",
+        excerptAr:t.ar?.excerpt||"",
+        excerptFr:t.fr?.excerpt||"",
+        bodyAr:t.ar?.body||"",
+        bodyFr:t.fr?.body||"",
+        slug:data.article.slug||item.slug||"",
+        categoryId:data.article.category_id||item.category_id||"",
+        isBreaking:Boolean(data.article.is_breaking),
+        isFeatured:Boolean(data.article.is_featured)
+      });
+    }catch(e){
+      setError(e.message||"تعذر تحميل تفاصيل الخبر. يمكنك تعديل الحقول المتاحة ثم المحاولة مجددًا.");
+    }finally{
+      setBusy(false);
+    }
   }
 
   async function save(event,publish=false){
@@ -115,7 +139,7 @@ export default function ArticlesManager({getToken,onBack}) {
   if(view==="editor")return(
     <section className="news-manager" dir="rtl">
       <div className="news-manager-top"><button type="button" className="news-ghost-button" onClick={()=>setView("list")}><ArrowRight size={17}/> العودة إلى الأخبار</button><span className="news-kicker">EDITORIAL DESK</span></div>
-      <div className="news-page-heading"><div><h1>{editingId?"تحرير الخبر":"إنشاء خبر جديد"}</h1><p>أدخل المحتوى بالعربية، وأضف النسخة الفرنسية عند توفرها.</p></div><span className="news-draft-pill">يحفظ كمسودة أولًا</span></div>
+      <div className="news-page-heading"><div><h1>{editingId?"تحرير الخبر":"إنشاء خبر جديد"}</h1><p>أدخل المحتوى بالعربية، وأضف النسخة الفرنسية عند توفرها.</p></div><span className="news-draft-pill">{busy?"جارٍ تحميل تفاصيل الخبر…":"يحفظ كمسودة أولًا"}</span></div>
       {error&&<div className="news-alert news-alert--error"><CircleAlert size={18}/>{error}</div>}
       <form className="news-editor-form" onSubmit={e=>save(e,false)}>
         <div className="news-editor-section">
