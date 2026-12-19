@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tawfiq-media-api",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-18",
+  "keep_vars": true,
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "api.tawfiq-media.net", "custom_domain": true }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tawfiq-media-db",
+      "database_id": "a0ebb72f-3f44-44f9-9db6-ab422791a5df"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "tawfiq-media-assets"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "persist": false
+    },
+    "traces": {
+      "enabled": false
+    }
+  }
+}

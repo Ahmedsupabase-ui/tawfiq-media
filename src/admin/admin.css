@@ -682,3 +682,12 @@ button.admin-module-card:disabled { opacity:.56; cursor:not-allowed; filter:satu
   .admin-workspace-stats span { min-height:27px; }
   .admin-dialog-actions { flex-direction:column-reverse; }
 }
+
+/* Facebook integration settings */
+.admin-copy-value { display:flex; align-items:center; gap:10px; min-width:0; padding:10px 12px; border:1px solid #e2e4ed; border-radius:10px; background:#f8f9fc; }
+.admin-copy-value code { flex:1; min-width:0; overflow-wrap:anywhere; color:#353b63; font-size:11px; }
+.admin-copy-value button { min-height:34px; display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:0 10px; border:0; border-radius:8px; background:#ececff; color:#3430b4; font:inherit; font-size:11px; font-weight:800; cursor:pointer; }
+.admin-copy-value button:disabled { opacity:.5; cursor:not-allowed; }
+.admin-help-text { color:#777f98; font-size:11px; line-height:1.9; }
+.admin-mono-block { display:block; padding:12px; border:1px solid #e2e4ed; border-radius:10px; background:#f8f9fc; color:#343957; font-size:11px; overflow-wrap:anywhere; }
+.admin-workspace-footer { display:flex; justify-content:flex-start; margin-top:16px; }

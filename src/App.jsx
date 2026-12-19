@@ -20,12 +20,12 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { BRAND, CATEGORIES, COPY, NAVIGATION } from "./data/site.js";
+import { BRAND, CATEGORIES, COPY, NAVIGATION, TEAM } from "./data/site.js";
 
 function BrandMark({ compact = false }) {
   return (
     <div className={`brand-lockup ${compact ? "brand-lockup--compact" : ""}`}>
-      <img src="/tawfiq-logo.webp" alt="التوفيق ميديا | TAWFIQ MEDIA" className="brand-image" />
+      <img src="/tawfiq-mark.svg" alt="التوفيق ميديا | TAWFIQ MEDIA" className="brand-image" />
     </div>
   );
 }
@@ -174,19 +174,7 @@ function HomePage({ lang, copy, setPage }) {
         </div>
       </section>
 
-      <section className="latest-section">
-        <div className="container">
-          <SectionHeading
-            eyebrow={rtl ? "من غرفة الأخبار" : "LA RÉDACTION"}
-            title={copy.latest}
-            description={copy.latestText}
-            action={copy.allNews}
-            onAction={() => setPage("news")}
-            rtl={rtl}
-          />
-          <EmptyState copy={copy} rtl={rtl} />
-        </div>
-      </section>
+      <HomeLatest lang={lang} copy={copy} setPage={setPage} />
 
       <section className="editorial-strip container">
         <div className="editorial-strip-icon"><Radio size={26} /></div>
@@ -200,12 +188,49 @@ function HomePage({ lang, copy, setPage }) {
   );
 }
 
-const PUBLIC_API = (import.meta.env.VITE_TAWFIQ_API_URL || "https://tawfiq-media-api.tawfiq-media-news.workers.dev").replace(/\/$/, "");
+const PUBLIC_API = (import.meta.env.VITE_TAWFIQ_API_URL || "https://api.tawfiq-media.net").replace(/\/$/, "");
 
 function formatPublicDate(value, lang) {
   if (!value) return "";
   const date = new Date(value.includes("T") ? value : value.replace(" ", "T") + "Z");
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(lang === "ar" ? "ar-MR" : "fr-FR", { dateStyle: "medium" }).format(date);
+}
+
+
+function ArticleVideoPlayer({ video, rtl }) {
+  if (video?.is_local && video.video_url) {
+    return (
+      <div className="public-video-player">
+        <video controls playsInline preload="metadata" poster={video.cover_image_url || undefined}>
+          <source src={video.video_url} type={video.content_type || "video/mp4"} />
+          {rtl ? "متصفحك لا يدعم تشغيل الفيديو." : "Votre navigateur ne prend pas en charge la lecture vidéo."}
+        </video>
+      </div>
+    );
+  }
+  if (video?.provider === "facebook" && video.external_url) {
+    const embedUrl = new URL("https://www.facebook.com/plugins/video.php");
+    embedUrl.searchParams.set("href", video.external_url);
+    embedUrl.searchParams.set("show_text", "false");
+    embedUrl.searchParams.set("width", "1280");
+    return (
+      <div className="public-video-player public-video-player--embed">
+        <iframe
+          src={embedUrl.toString()}
+          title={video.title || (rtl ? "فيديو فيسبوك" : "Vidéo Facebook")}
+          loading="lazy"
+          allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+          allowFullScreen
+        />
+      </div>
+    );
+  }
+  if (video?.external_url) {
+    return <a className="public-video-fallback" href={video.external_url} target="_blank" rel="noreferrer">
+      <Play size={18} /> {rtl ? "مشاهدة الفيديو" : "Regarder la vidéo"}
+    </a>;
+  }
+  return null;
 }
 
 function ArticleFeed({ lang, copy, categorySlug = null, title, text, tag, Icon, setPage }) {
@@ -268,9 +293,11 @@ function ArticleFeed({ lang, copy, categorySlug = null, title, text, tag, Icon, 
             <time>{formatPublicDate(selected.published_at, lang)}</time>
           </div>
           <h1>{selected.title}</h1>
+          {selected.cover_image_url && <img className="public-article-detail-image" src={selected.cover_image_url} alt={selected.title} loading="eager" />}
+          {Array.isArray(selected.videos) && selected.videos.map((video) => <ArticleVideoPlayer key={video.id} video={video} rtl={rtl} />)}
           {selected.excerpt && <p className="public-article-excerpt">{selected.excerpt}</p>}
           <div className="public-article-body" dir={selected.content_language === "fr" ? "ltr" : "rtl"}>
-            {(selected.body || "").split(/\\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+            {(selected.body || "").split(/\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
           </div>
         </article>
       </main>
@@ -294,9 +321,11 @@ function ArticleFeed({ lang, copy, categorySlug = null, title, text, tag, Icon, 
         <section className="public-article-grid" aria-label={title}>
           {articles.map((article) => (
             <article className="public-article-card" key={article.id}>
+              {article.cover_image_url && <img className="public-article-image" src={article.cover_image_url} alt={article.title} loading="lazy" />}
               <div className="public-article-meta">
                 {article.is_breaking ? <span className="public-breaking">{rtl ? "عاجل" : "URGENT"}</span> : null}
                 <span>{rtl ? article.category_ar : article.category_fr}</span>
+                {Number(article.video_count) > 0 && <span className="public-video-badge"><Play size={12} /> {rtl ? "يتضمن فيديو" : "Vidéo"}</span>}
                 <time>{formatPublicDate(article.published_at, lang)}</time>
               </div>
               <h2>{article.title}</h2>
@@ -312,6 +341,107 @@ function ArticleFeed({ lang, copy, categorySlug = null, title, text, tag, Icon, 
       <button className="button-quiet back-button" onClick={() => setPage("home")}>
         {copy.backHome} {rtl ? <ArrowRight size={17}/> : <ArrowLeft size={17}/>}
       </button>
+    </main>
+  );
+}
+
+
+function HomeLatest({ lang, copy, setPage }) {
+  const rtl = lang === "ar";
+  const [articles, setArticles] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(PUBLIC_API + "/api/public/articles?" + new URLSearchParams({ language: lang, limit: "4" }), { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error("news_fetch_failed")))
+      .then((data) => setArticles(Array.isArray(data.articles) ? data.articles : []))
+      .catch((error) => { if (error.name !== "AbortError") setArticles([]); })
+      .finally(() => setLoading(false));
+    return () => controller.abort();
+  }, [lang]);
+
+  return (
+    <section className="latest-section">
+      <div className="container">
+        <SectionHeading
+          eyebrow={rtl ? "من غرفة الأخبار" : "LA RÉDACTION"}
+          title={copy.latest}
+          description={copy.latestText}
+          action={copy.allNews}
+          onAction={() => setPage("news")}
+          rtl={rtl}
+        />
+        {loading ? (
+          <div className="public-feed-state">{rtl ? "جارٍ تحميل أحدث الأخبار…" : "Chargement des actualités…"}</div>
+        ) : articles.length === 0 ? (
+          <EmptyState copy={copy} rtl={rtl} />
+        ) : (
+          <div className="home-latest-grid">
+            {articles.map((article) => (
+              <button className="home-latest-card" key={article.id} type="button" onClick={() => setPage("article:" + article.slug)}>
+                {article.cover_image_url && <img src={article.cover_image_url} alt="" loading="lazy" />}
+                <span className="home-latest-meta">
+                  <span>{rtl ? article.category_ar : article.category_fr}</span>
+                  {Number(article.video_count) > 0 && <span className="public-video-badge"><Play size={11} /> {rtl ? "فيديو" : "Vidéo"}</span>}
+                </span>
+                <strong>{article.title}</strong>
+                {article.excerpt && <small>{article.excerpt}</small>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+
+function ArticleDetailPage({ lang, slug, setPage }) {
+  const rtl = lang === "ar";
+  const [article, setArticle] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({ language: lang });
+    fetch(PUBLIC_API + "/api/public/articles/" + encodeURIComponent(slug) + "?" + params.toString(), { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.article) throw new Error(data.error || "article_not_found");
+        return data.article;
+      })
+      .then(setArticle)
+      .catch((err) => {
+        if (err.name !== "AbortError") setError(rtl ? "تعذر فتح الخبر. حاول مرة أخرى." : "Impossible d’ouvrir l’article.");
+      })
+      .finally(() => setLoading(false));
+    return () => controller.abort();
+  }, [lang, slug, rtl]);
+
+  if (loading) return <main className="inner-page container"><div className="public-feed-state">{rtl ? "جارٍ فتح الخبر…" : "Ouverture de l’article…"}</div></main>;
+  if (error || !article) return <main className="inner-page container"><div className="public-feed-error">{error || (rtl ? "لم نعثر على الخبر." : "Article introuvable.")}</div><button className="button-quiet" onClick={() => setPage("news")}>{rtl ? "العودة إلى الأخبار" : "Retour aux actualités"}</button></main>;
+
+  return (
+    <main className="inner-page container">
+      <button className="button-quiet public-back-button" onClick={() => setPage("news")}>
+        {rtl ? "العودة إلى الأخبار" : "Retour aux actualités"} {rtl ? <ArrowRight size={17}/> : <ArrowLeft size={17}/>}
+      </button>
+      <article className="public-article-detail">
+        <div className="public-article-meta">
+          {article.is_breaking ? <span className="public-breaking">{rtl ? "خبر عاجل" : "URGENT"}</span> : null}
+          <span>{rtl ? article.category_ar : article.category_fr}</span>
+          <time>{formatPublicDate(article.published_at, lang)}</time>
+        </div>
+        <h1>{article.title}</h1>
+        {article.cover_image_url && <img className="public-article-detail-image" src={article.cover_image_url} alt={article.title} loading="eager" />}
+        {Array.isArray(article.videos) && article.videos.map((video) => <ArticleVideoPlayer key={video.id} video={video} rtl={rtl} />)}
+        {article.excerpt && <p className="public-article-excerpt">{article.excerpt}</p>}
+        <div className="public-article-body" dir={article.content_language === "fr" ? "ltr" : "rtl"}>
+          {(article.body || "").split(/\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+        </div>
+      </article>
     </main>
   );
 }
@@ -347,12 +477,12 @@ function VideoFeed({ lang, copy, title, text, tag, Icon, setPage }) {
         videos.length === 0 ? <EmptyState copy={copy} rtl={rtl} icon={Icon}/> :
         <section className="public-video-grid">{videos.map((video) => (
           <article className="public-video-card" key={video.id}>
-            <span className="public-video-icon"><Play size={23}/></span>
             <div className="public-article-meta"><span>{video.provider.toUpperCase()}</span><time>{formatPublicDate(video.created_at,lang)}</time></div>
+            <ArticleVideoPlayer video={video} rtl={rtl} />
             <h2>{video.title || video.article_title || (rtl ? "فيديو توفيق ميديا" : "Vidéo Tawfiq Media")}</h2>
             {video.article_title && <p>{rtl ? "مرتبط بالخبر: " : "Lié à l’article : "}{video.article_title}</p>}
-            <a className="public-read-link" href={video.external_url} target="_blank" rel="noreferrer">
-              {rtl ? "مشاهدة الفيديو" : "Regarder la vidéo"} {rtl ? <ArrowLeft size={16}/> : <ArrowRight size={16}/>}
+            <a className="public-read-link" href={video.article_slug ? "#/news" : video.external_url} onClick={video.article_slug ? (event) => { event.preventDefault(); setPage("news"); } : undefined}>
+              {rtl ? "العودة إلى الأخبار" : "Retour aux actualités"} {rtl ? <ArrowLeft size={16}/> : <ArrowRight size={16}/>}
             </a>
           </article>
         ))}</section>}
@@ -409,6 +539,33 @@ function AboutPage({ lang, copy }) {
         {CATEGORIES.slice(0, 4).map((cat) => <span key={cat.slug}>{cat[lang]}</span>)}
         {CATEGORIES.slice(4).map((cat) => <span key={cat.slug}>{cat[lang]}</span>)}
       </div>
+    </main>
+  );
+}
+
+
+function TeamPage({ lang }) {
+  const rtl = lang === "ar";
+  return (
+    <main className="inner-page container team-page">
+      <div className="page-intro">
+        <span className="eyebrow">{rtl ? "غرفة الأخبار · التوفيق ميديا" : "RÉDACTION · TAWFIQ MEDIA"}</span>
+        <h1>{rtl ? "طاقم موقع التوفيق ميديا" : "L’équipe de Tawfiq Media"}</h1>
+        <p>{rtl ? "فريق العمل المسؤول عن إعداد الأخبار والتقارير والتغطيات الإعلامية وإنتاج المحتوى المرئي." : "Les membres de l’équipe chargés de l’actualité, des reportages et de la production audiovisuelle."}</p>
+      </div>
+      <section className="team-grid" aria-label={rtl ? "أعضاء الطاقم" : "Membres de l’équipe"}>
+        {TEAM.map((member, index) => (
+          <article className="team-card" key={member.name}>
+            <div className="team-card-top">
+              <span className="team-card-number">{String(index + 1).padStart(2, "0")}</span>
+              <span className="team-card-mark" aria-hidden="true">{member.name.trim().slice(0, 1)}</span>
+            </div>
+            <span className="team-card-role">{rtl ? member.roleAr : member.roleFr}</span>
+            <h2>{member.name}</h2>
+            <span className="team-card-brand">TAWFIQ MEDIA</span>
+          </article>
+        ))}
+      </section>
     </main>
   );
 }
@@ -499,8 +656,10 @@ export default function App() {
 
   const content = useMemo(() => {
     if (page.startsWith("category:")) return <CategoryPage lang={lang} copy={copy} slug={page.split(":")[1]} setPage={setPage} />;
+    if (page.startsWith("article:")) return <ArticleDetailPage lang={lang} slug={page.split(":")[1]} setPage={setPage} />;
     if (["news", "reports", "programs", "videos"].includes(page)) return <ListingPage lang={lang} copy={copy} page={page} setPage={setPage} />;
     if (page === "about") return <AboutPage lang={lang} copy={copy} />;
+    if (page === "team") return <TeamPage lang={lang} />;
     if (page === "contact") return <ContactPage lang={lang} copy={copy} />;
     return <HomePage lang={lang} copy={copy} setPage={setPage} />;
   }, [page, lang, copy]);

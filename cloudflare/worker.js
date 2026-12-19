@@ -171,10 +171,328 @@ function hasValidImageSignature(contentType, bytes) {
 function cleanString(value, maxLength) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
+
+function classifyFacebookPost(message) {
+  const text = String(message || "").toLowerCase().normalize("NFKC");
+  const rules = [
+    { id: "cat-sports", words: ["رياضة", "المنتخب", "كرة القدم", "مباراة", "فريق", "الدوري", "بطولة", "sport", "football", "match", "équipe", "championnat"] },
+    { id: "cat-economy", words: ["اقتصاد", "اقتصادية", "البنك المركزي", "سعر الصرف", "استثمار", "تجارة", "أسعار", "ميزانية", "emploi", "économie", "banque", "investissement", "commerce", "prix", "budget"] },
+    { id: "cat-politics", words: ["سياسة", "سياسي", "الرئيس", "الوزير", "الحكومة", "البرلمان", "الجمعية الوطنية", "انتخابات", "سيادة", "politique", "président", "ministre", "gouvernement", "parlement", "élection"] },
+    { id: "cat-education", words: ["تعليم", "مدرسة", "جامعة", "طلاب", "تلاميذ", "امتحان", "مسابقة", "التعليم", "éducation", "école", "université", "étudiants", "examen", "concours"] },
+    { id: "cat-culture", words: ["ثقافة", "ثقافي", "كتاب", "مهرجان", "فن", "موسيقى", "شعر", "culture", "livre", "festival", "art", "musique", "poésie"] },
+    { id: "cat-investigations", words: ["تحقيق", "تحقيقات", "ملف خاص", "تقرير معمق", "استقصائي", "enquête", "investigation", "dossier", "reportage approfondi"] },
+    { id: "cat-international", words: ["دولي", "دولية", "العالم", "الأمم المتحدة", "مجلس الأمن", "غزة", "فلسطين", "أوكرانيا", "international", "monde", "onu", "conseil de sécurité", "gaza", "palestine", "ukraine"] },
+    { id: "cat-society", words: ["مجتمع", "اجتماعي", "صحة", "مستشفى", "حريق", "حادث", "سكان", "مواطنون", "حملة", "société", "social", "santé", "hôpital", "incendie", "accident", "habitants"] }
+  ];
+  let best = { id: "cat-national", score: 0 };
+  for (const rule of rules) {
+    const score = rule.words.reduce((total, word) => total + (text.includes(word) ? 1 : 0), 0);
+    if (score > best.score) best = { id: rule.id, score };
+  }
+  return best.id;
+}
+
+async function copyFacebookVideo(env, videoUrl, postId) {
+  let parsed;
+  try { parsed = new URL(videoUrl); } catch { return null; }
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol !== "https:" || !(host === "fbcdn.net" || host.endsWith(".fbcdn.net"))) return null;
+  const response = await fetch(parsed.toString(), { headers: { Accept: "video/mp4,video/*" } });
+  if (!response.ok || !response.body) return null;
+  const contentType = (response.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "video/mp4") {
+    await response.body.cancel().catch(() => {});
+    return null;
+  }
+  const sizeBytes = Number(response.headers.get("Content-Length") || 0);
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > 80 * 1024 * 1024) {
+    await response.body.cancel().catch(() => {});
+    return null;
+  }
+  const id = crypto.randomUUID();
+  const objectKey = "editorial/facebook-video-" + id + ".mp4";
+  try {
+    await env.MEDIA_BUCKET.put(objectKey, response.body, {
+      httpMetadata: { contentType, contentDisposition: "inline" }
+    });
+  } catch {
+    await env.MEDIA_BUCKET.delete(objectKey).catch(() => {});
+    return null;
+  }
+  return {
+    id, objectKey, contentType, sizeBytes,
+    originalName: "facebook-video-" + cleanString(postId, 80) + ".mp4"
+  };
+}
+
 function isValidSlug(value) {
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) && value.length <= 120;
 }
 
+
+
+
+function encodeBase64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function getFacebookEncryptionKey(env) {
+  if (!env.FACEBOOK_CREDENTIALS_ENCRYPTION_KEY) throw new Error("facebook_encryption_key_missing");
+  const raw = Uint8Array.from(atob(env.FACEBOOK_CREDENTIALS_ENCRYPTION_KEY), (character) => character.charCodeAt(0));
+  if (raw.length !== 32) throw new Error("facebook_encryption_key_invalid");
+  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+async function encryptFacebookCredential(env, value) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await getFacebookEncryptionKey(env);
+  const encrypted = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv }, key, new TextEncoder().encode(value)
+  );
+  return { cipher: encodeBase64Url(new Uint8Array(encrypted)), iv: encodeBase64Url(iv) };
+}
+
+async function decryptFacebookCredential(env, cipher, iv) {
+  if (!cipher || !iv) throw new Error("facebook_credential_missing");
+  const key = await getFacebookEncryptionKey(env);
+  const decrypted = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: decodeBase64Url(iv) }, key, decodeBase64Url(cipher)
+  );
+  return new TextDecoder().decode(decrypted);
+}
+
+async function facebookWebhookVerifyToken(env) {
+  const raw = Uint8Array.from(atob(env.FACEBOOK_CREDENTIALS_ENCRYPTION_KEY || ""), (character) => character.charCodeAt(0));
+  if (raw.length !== 32) throw new Error("facebook_encryption_key_invalid");
+  const key = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("tawfiq-media-facebook-webhook-verify")));
+  return encodeBase64Url(signature);
+}
+
+async function facebookGraph(env, path, params, method = "GET", accessToken = "") {
+  const version = cleanString(env.META_GRAPH_VERSION || "v27.0", 20);
+  const url = new URL("https://graph.facebook.com/" + version + "/" + path.replace(/^\/+/, ""));
+  const values = new URLSearchParams();
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value !== undefined && value !== null) values.set(key, String(value));
+  }
+  if (accessToken) values.set("access_token", accessToken);
+  const response = await fetch(
+    method === "GET" ? url.toString() + (values.size ? "?" + values.toString() : "") : url.toString(),
+    {
+      method,
+      headers: method === "GET" ? { Accept: "application/json" } : {
+        Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: method === "GET" ? undefined : values.toString()
+    }
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.error) {
+    const error = new Error("facebook_graph_request_failed");
+    error.metaCode = data.error?.code || null;
+    throw error;
+  }
+  return data;
+}
+
+function escapeFacebookHtml(value) {
+  return String(value || "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+
+async function verifyMetaWebhookSignature(rawBody, signature, secret) {
+  if (!secret || !signature || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign(
+    "HMAC", key, new TextEncoder().encode(rawBody)
+  ));
+  const expected = "sha256=" + Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  let mismatch = 0;
+  const normalizedSignature = signature.toLowerCase();
+  for (let index = 0; index < expected.length; index += 1) {
+    mismatch |= expected.charCodeAt(index) ^ normalizedSignature.charCodeAt(index);
+  }
+  return mismatch === 0;
+}
+
+function safeFacebookPostUrl(value) {
+  try {
+    const parsed = new URL(value);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol !== "https:" ||
+        !(host === "facebook.com" || host.endsWith(".facebook.com") || host === "fb.watch")) {
+      return "";
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+
+async function copyFacebookCoverImage(env, imageUrl, postId) {
+  let parsed;
+  try { parsed = new URL(imageUrl); } catch { return null; }
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol !== "https:" || !(host === "fbcdn.net" || host.endsWith(".fbcdn.net"))) {
+    return null;
+  }
+  const response = await fetch(parsed.toString(), { headers: { Accept: "image/*" } });
+  if (!response.ok) return null;
+  const contentType = (response.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  const extension = safeFileExtension(contentType);
+  if (!extension) return null;
+  const declaredLength = Number(response.headers.get("Content-Length") || 0);
+  if (declaredLength > 12 * 1024 * 1024) return null;
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length <= 0 || bytes.length > 12 * 1024 * 1024 || !hasValidImageSignature(contentType, bytes)) {
+    return null;
+  }
+  const id = crypto.randomUUID();
+  const objectKey = "editorial/facebook-" + id + "." + extension;
+  await env.MEDIA_BUCKET.put(objectKey, bytes, {
+    httpMetadata: { contentType }
+  });
+  return {
+    id,
+    objectKey,
+    contentType,
+    sizeBytes: bytes.length,
+    originalName: "facebook-" + cleanString(postId, 80) + "." + extension
+  };
+}
+
+async function importFacebookPost(env, pageId, postId, pageAccessToken) {
+  const reservation = await env.DB.prepare(
+    "INSERT OR IGNORE INTO social_imports (id, platform, page_id, external_post_id, status) VALUES (?, 'facebook', ?, ?, 'processing')"
+  ).bind(crypto.randomUUID(), pageId, postId).run();
+
+  if ((reservation.meta?.changes || 0) === 0) {
+    const existing = await env.DB.prepare(
+      "SELECT status FROM social_imports WHERE platform='facebook' AND external_post_id=? LIMIT 1"
+    ).bind(postId).first();
+    if (!existing || existing.status !== "failed") return { imported: false, reason: "already_seen" };
+    const retry = await env.DB.prepare(
+      "UPDATE social_imports SET status='processing', error_code=NULL, updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=? AND status='failed'"
+    ).bind(postId).run();
+    if ((retry.meta?.changes || 0) === 0) return { imported: false, reason: "already_processing" };
+  }
+
+  const uploadedObjectKeys = [];
+  try {
+    const version = cleanString(env.META_GRAPH_VERSION || "v27.0", 20);
+    const graphUrl = new URL("https://graph.facebook.com/" + version + "/" + encodeURIComponent(postId));
+    graphUrl.searchParams.set(
+      "fields",
+      "id,message,created_time,permalink_url,is_published,full_picture,source,attachments{media_type,type,url}"
+    );
+    graphUrl.searchParams.set("access_token", pageAccessToken);
+    const graphResponse = await fetch(graphUrl.toString(), {
+      headers: { Accept: "application/json" }
+    });
+    const post = await graphResponse.json().catch(() => ({}));
+    if (!graphResponse.ok || post.error) throw new Error("facebook_graph_fetch_failed");
+
+    if (post.is_published === false) {
+      await env.DB.prepare(
+        "UPDATE social_imports SET status='skipped', updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=?"
+      ).bind(postId).run();
+      return { imported: false, reason: "not_published" };
+    }
+
+    const message = cleanString(post.message, 60000);
+    const lines = message.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+    const title = (lines[0] || "منشور جديد من صفحة فيسبوك").replace(/\s+/g, " ").slice(0, 150);
+    const excerpt = message.replace(/\s+/g, " ").slice(0, 450) || null;
+    const bodyParts = [...lines];
+    const postUrl = safeFacebookPostUrl(post.permalink_url);
+    if (postUrl) bodyParts.push("المصدر على فيسبوك: " + postUrl);
+    if (!bodyParts.length) bodyParts.push("منشور جديد من صفحة فيسبوك الرسمية.");
+
+    const articleId = crypto.randomUUID();
+    const categoryId = classifyFacebookPost(message);
+    const slug = ("facebook-" + postId.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()).slice(0, 110);
+    const publishedAt = post.created_time && Number.isFinite(Date.parse(post.created_time))
+      ? new Date(post.created_time).toISOString().slice(0, 19).replace("T", " ")
+      : new Date().toISOString().slice(0, 19).replace("T", " ");
+    let coverMedia = null;
+    if (post.full_picture) {
+      try {
+        coverMedia = await copyFacebookCoverImage(env, post.full_picture, postId);
+        if (coverMedia?.objectKey) uploadedObjectKeys.push(coverMedia.objectKey);
+      } catch {
+        coverMedia = null;
+      }
+    }
+
+    const attachments = post.attachments?.data || [];
+    const hasVideo = Boolean(post.source) || attachments.some((attachment) =>
+      /video|reel/i.test(String(attachment.media_type || attachment.type || ""))
+    );
+    let videoMedia = null;
+    if (hasVideo && post.source) {
+      try {
+        videoMedia = await copyFacebookVideo(env, post.source, postId);
+        if (videoMedia?.objectKey) uploadedObjectKeys.push(videoMedia.objectKey);
+      } catch {
+        videoMedia = null;
+      }
+    }
+
+    const statements = [
+      env.DB.prepare(
+        "INSERT INTO articles (id, slug, category_id, status, is_breaking, is_featured, published_at, cover_media_id) VALUES (?, ?, ?, 'published', 0, 0, ?, ?)"
+      ).bind(articleId, slug, categoryId, publishedAt, coverMedia?.id || null),
+      env.DB.prepare(
+        "INSERT INTO article_translations (article_id, language, title, excerpt, body) VALUES (?, 'ar', ?, ?, ?)"
+      ).bind(articleId, title, excerpt, bodyParts.join("\n\n")),
+      env.DB.prepare(
+        "UPDATE social_imports SET article_id=?, external_url=?, status='imported', error_code=NULL, updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=?"
+      ).bind(articleId, postUrl || null, postId),
+      env.DB.prepare(
+        "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (NULL, 'facebook_post_imported', 'article', ?, ?)"
+      ).bind(articleId, JSON.stringify({ pageId, postId, source: postUrl || null }))
+    ];
+
+    if (coverMedia) {
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO media (id, object_key, original_name, content_type, size_bytes, alt_ar, alt_fr) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind(coverMedia.id, coverMedia.objectKey, coverMedia.originalName, coverMedia.contentType, coverMedia.sizeBytes, title, title)
+      );
+    }
+
+    if (videoMedia) {
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO media (id, object_key, original_name, content_type, size_bytes, alt_ar, alt_fr) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind(videoMedia.id, videoMedia.objectKey, videoMedia.originalName, videoMedia.contentType, videoMedia.sizeBytes, title, title)
+      );
+    }
+    if (hasVideo && (videoMedia || postUrl)) {
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO videos (id, article_id, provider, external_url, external_id, title) VALUES (?, ?, 'facebook', ?, ?, ?)"
+        ).bind(crypto.randomUUID(), articleId, videoMedia ? ("/api/media/" + videoMedia.id) : postUrl, postId, title)
+      );
+    }
+    await env.DB.batch(statements);
+    return { imported: true, articleId };
+  } catch (error) {
+    await Promise.all(uploadedObjectKeys.map((objectKey) => env.MEDIA_BUCKET.delete(objectKey).catch(() => {})));
+    await env.DB.prepare(
+      "UPDATE social_imports SET status='failed', error_code='facebook_import_failed', updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=?"
+    ).bind(postId).run().catch(() => {});
+    throw error;
+  }
+}
 
 export default {
   async fetch(request, env) {
@@ -195,7 +513,205 @@ export default {
         }
       });
     }
-    if (requestOrigin && !corsOrigin) return json({ error: "origin_not_allowed" }, 403);
+    const isMetaCallback = url.pathname === "/api/integrations/facebook/callback" && request.method === "GET";
+    const isMetaWebhook = url.pathname === "/api/integrations/facebook/webhook";
+    if (requestOrigin && !corsOrigin && !isMetaCallback && !isMetaWebhook) return json({ error: "origin_not_allowed" }, 403);
+
+
+    if (url.pathname === "/api/admin/integrations/facebook/status" && request.method === "GET") {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const integration = await env.DB.prepare(
+        "SELECT page_id, page_name, status, connected_at, last_sync_at, updated_at, app_id FROM social_integrations WHERE platform='facebook' LIMIT 1"
+      ).first();
+      let verificationToken = "";
+      try { verificationToken = await facebookWebhookVerifyToken(env); } catch {}
+      return json({
+        configured: Boolean(integration?.app_id),
+        appId: integration?.app_id || "",
+        connected: integration?.status === "connected",
+        page: integration ? {
+          id: integration.page_id, name: integration.page_name,
+          connectedAt: integration.connected_at, lastSyncAt: integration.last_sync_at
+        } : null,
+        callbackUrl: "https://tawfiq-media.net/api/integrations/facebook/webhook",
+        verificationToken
+      }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/admin/integrations/facebook/configure" && request.method === "POST") {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const appId = cleanString(payload?.appId, 32);
+      const appSecret = cleanString(payload?.appSecret, 160);
+      if (!/^\d{5,24}$/.test(appId) || appSecret.length < 24 || appSecret.length > 160) {
+        return json({ error: "facebook_app_credentials_invalid" }, 400, corsOrigin);
+      }
+      try {
+        const encryptedSecret = await encryptFacebookCredential(env, appSecret);
+        await env.DB.prepare(
+          "INSERT INTO social_integrations (platform, app_id, app_secret_cipher, app_secret_iv, status) VALUES ('facebook', ?, ?, ?, 'not_connected') " +
+          "ON CONFLICT(platform) DO UPDATE SET app_id=excluded.app_id, app_secret_cipher=excluded.app_secret_cipher, app_secret_iv=excluded.app_secret_iv, page_id=NULL, page_name=NULL, page_token_cipher=NULL, page_token_iv=NULL, status='not_connected', connected_at=NULL, updated_at=CURRENT_TIMESTAMP"
+        ).bind(appId, encryptedSecret.cipher, encryptedSecret.iv).run();
+        return json({ ok: true }, 200, corsOrigin);
+      } catch {
+        return json({ error: "facebook_credentials_save_failed" }, 500, corsOrigin);
+      }
+    }
+
+    if (url.pathname === "/api/admin/integrations/facebook/connect" && request.method === "POST") {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const credentials = await env.DB.prepare(
+        "SELECT app_id FROM social_integrations WHERE platform='facebook' LIMIT 1"
+      ).first();
+      if (!credentials?.app_id) return json({ error: "facebook_app_not_configured" }, 400, corsOrigin);
+      const stateBytes = crypto.getRandomValues(new Uint8Array(32));
+      const state = encodeBase64Url(stateBytes);
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(state));
+      const stateHash = encodeBase64Url(new Uint8Array(hash));
+      await env.DB.prepare(
+        "INSERT INTO social_oauth_states (state_hash, actor_user_id, expires_at) VALUES (?, ?, datetime('now', '+10 minutes'))"
+      ).bind(stateHash, staff.user.id).run();
+      const redirectUri = "https://tawfiq-media.net/api/integrations/facebook/callback";
+      const oauthUrl = new URL("https://www.facebook.com/v27.0/dialog/oauth");
+      oauthUrl.searchParams.set("client_id", credentials.app_id);
+      oauthUrl.searchParams.set("redirect_uri", redirectUri);
+      oauthUrl.searchParams.set("response_type", "code");
+      oauthUrl.searchParams.set("state", state);
+      oauthUrl.searchParams.set("scope", "pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_metadata");
+      oauthUrl.searchParams.set("auth_type", "rerequest");
+      return json({ url: oauthUrl.toString() }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/integrations/facebook/callback" && request.method === "GET") {
+      const state = cleanString(url.searchParams.get("state"), 256);
+      const code = cleanString(url.searchParams.get("code"), 4096);
+      if (!state || !code) {
+        return Response.redirect("https://tawfiq-media.net/admin?facebook=authorization_failed", 302);
+      }
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(state));
+      const stateHash = encodeBase64Url(new Uint8Array(hash));
+      const oauthState = await env.DB.prepare(
+        "SELECT state_hash, actor_user_id FROM social_oauth_states WHERE state_hash=? AND expires_at > CURRENT_TIMESTAMP LIMIT 1"
+      ).bind(stateHash).first();
+      await env.DB.prepare("DELETE FROM social_oauth_states WHERE state_hash=?").bind(stateHash).run();
+      if (!oauthState) return Response.redirect("https://tawfiq-media.net/admin?facebook=authorization_expired", 302);
+      const authorizingUser = await env.DB.prepare(
+        "SELECT id, status FROM users WHERE id=? LIMIT 1"
+      ).bind(oauthState.actor_user_id).first();
+      const authorizingRoles = authorizingUser?.status === "active"
+        ? await getUserRoles(env.DB, authorizingUser.id)
+        : [];
+      if (!authorizingRoles.includes("super_admin")) {
+        return Response.redirect("https://tawfiq-media.net/admin?facebook=authorization_failed", 302);
+      }
+
+      try {
+        const integration = await env.DB.prepare(
+          "SELECT app_id, app_secret_cipher, app_secret_iv FROM social_integrations WHERE platform='facebook' LIMIT 1"
+        ).first();
+        if (!integration?.app_id || !integration.app_secret_cipher) throw new Error("facebook_app_not_configured");
+        const appSecret = await decryptFacebookCredential(env, integration.app_secret_cipher, integration.app_secret_iv);
+        const redirectUri = "https://tawfiq-media.net/api/integrations/facebook/callback";
+        const shortToken = await facebookGraph(env, "oauth/access_token", {
+          client_id: integration.app_id, client_secret: appSecret,
+          redirect_uri: redirectUri, code
+        });
+        const longToken = await facebookGraph(env, "oauth/access_token", {
+          grant_type: "fb_exchange_token", client_id: integration.app_id,
+          client_secret: appSecret, fb_exchange_token: shortToken.access_token
+        });
+        const pageList = await facebookGraph(env, "me/accounts", {
+          fields: "id,name,access_token,tasks", limit: 100
+        }, "GET", longToken.access_token);
+        const targetPage = (pageList.data || []).find((page) => String(page.id) === "61568465128849");
+        if (!targetPage?.access_token) {
+          return Response.redirect("https://tawfiq-media.net/admin?facebook=page_not_found", 302);
+        }
+        const tasks = targetPage.tasks || [];
+        if (!tasks.some((task) => ["CREATE_CONTENT", "MANAGE", "MODERATE"].includes(task))) {
+          return Response.redirect("https://tawfiq-media.net/admin?facebook=page_permission_required", 302);
+        }
+        await facebookGraph(env, encodeURIComponent(targetPage.id) + "/subscribed_apps", {
+          subscribed_fields: "feed"
+        }, "POST", targetPage.access_token);
+        const encryptedToken = await encryptFacebookCredential(env, targetPage.access_token);
+        await env.DB.prepare(
+          "UPDATE social_integrations SET page_id=?, page_name=?, page_token_cipher=?, page_token_iv=?, status='connected', connected_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE platform='facebook'"
+        ).bind(
+          String(targetPage.id), cleanString(targetPage.name, 180),
+          encryptedToken.cipher, encryptedToken.iv
+        ).run();
+        return Response.redirect("https://tawfiq-media.net/admin?facebook=connected", 302);
+      } catch {
+        return Response.redirect("https://tawfiq-media.net/admin?facebook=connection_failed", 302);
+      }
+    }
+
+
+    if (url.pathname === "/api/integrations/facebook/webhook" && request.method === "GET") {
+      const mode = url.searchParams.get("hub.mode");
+      const token = url.searchParams.get("hub.verify_token");
+      const challenge = url.searchParams.get("hub.challenge");
+      let expected = "";
+      try { expected = await facebookWebhookVerifyToken(env); } catch {}
+      if (!expected) return new Response("Facebook webhook is not configured", { status: 503 });
+      if (mode === "subscribe" && token === expected && challenge !== null) {
+        return new Response(challenge, {
+          status: 200,
+          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
+        });
+      }
+      return new Response("Forbidden", { status: 403 });
+    }
+
+    if (url.pathname === "/api/integrations/facebook/webhook" && request.method === "POST") {
+      const integration = await env.DB.prepare(
+        "SELECT page_id, app_secret_cipher, app_secret_iv, page_token_cipher, page_token_iv, status FROM social_integrations WHERE platform='facebook' LIMIT 1"
+      ).first();
+      if (!integration || integration.status !== "connected" || !integration.page_token_cipher) {
+        return json({ error: "facebook_integration_not_configured" }, 503);
+      }
+      const rawBody = await request.text();
+      let appSecret = "";
+      let pageAccessToken = "";
+      try {
+        appSecret = await decryptFacebookCredential(env, integration.app_secret_cipher, integration.app_secret_iv);
+        pageAccessToken = await decryptFacebookCredential(env, integration.page_token_cipher, integration.page_token_iv);
+      } catch {
+        return json({ error: "facebook_credentials_unavailable" }, 503);
+      }
+      const signature = request.headers.get("X-Hub-Signature-256") || "";
+      const validSignature = await verifyMetaWebhookSignature(rawBody, signature, appSecret);
+      if (!validSignature) return json({ error: "invalid_webhook_signature" }, 401);
+      let payload;
+      try { payload = JSON.parse(rawBody); } catch { payload = null; }
+      if (!payload || payload.object !== "page" || !Array.isArray(payload.entry)) {
+        return json({ error: "invalid_facebook_webhook_payload" }, 400);
+      }
+      try {
+        for (const entry of payload.entry) {
+          if (String(entry.id) !== String(integration.page_id)) continue;
+          for (const change of (entry.changes || [])) {
+            const value = change.value || {};
+            if (change.field !== "feed" || value.item !== "post" || value.verb !== "add") continue;
+            const postId = cleanString(value.post_id || "", 160);
+            if (!postId) continue;
+            const result = await importFacebookPost(env, String(integration.page_id), postId, pageAccessToken);
+            if (result.imported) {
+              await env.DB.prepare(
+                "UPDATE social_integrations SET last_sync_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE platform='facebook'"
+              ).run();
+            }
+          }
+        }
+        return json({ ok: true, received: true }, 200);
+      } catch {
+        return json({ error: "facebook_post_import_failed" }, 503);
+      }
+    }
 
     if (url.pathname === "/health" && request.method === "GET") {
       try {
@@ -260,15 +776,38 @@ export default {
         "SELECT object_key, content_type FROM media WHERE id = ? LIMIT 1"
       ).bind(decodeURIComponent(publicMediaPath[1])).first();
       if (!media) return json({ error: "media_not_found" }, 404, corsOrigin);
-      const object = await env.MEDIA_BUCKET.get(media.object_key);
+      let object;
+      try {
+        object = await env.MEDIA_BUCKET.get(media.object_key, {
+          range: request.headers.has("If-Range") ? undefined : request.headers
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.endsWith("(10039)")) {
+          const head = await env.MEDIA_BUCKET.head(media.object_key);
+          if (!head) return json({ error: "media_file_not_found" }, 404, corsOrigin);
+          return new Response("Range Not Satisfiable", {
+            status: 416,
+            headers: { "Content-Range": "bytes */" + head.size, "Accept-Ranges": "bytes" }
+          });
+        }
+        throw error;
+      }
       if (!object) return json({ error: "media_file_not_found" }, 404, corsOrigin);
       const headers = new Headers({
-        "Content-Type": media.content_type,
         "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
         "X-Content-Type-Options": "nosniff",
-        "Content-Disposition": "inline"
+        "Content-Disposition": "inline",
+        "Accept-Ranges": "bytes"
       });
+      object.writeHttpMetadata(headers);
       if (object.httpEtag) headers.set("ETag", object.httpEtag);
+      const range = object.range;
+      if (range && typeof range.offset === "number" && typeof range.length === "number" &&
+          range.length > 0 && range.length < object.size) {
+        const end = range.offset + range.length - 1;
+        headers.set("Content-Range", "bytes " + range.offset + "-" + end + "/" + object.size);
+        return new Response(object.body, { status: 206, headers });
+      }
       return new Response(object.body, { status: 200, headers });
     }
 
@@ -531,7 +1070,15 @@ export default {
         "LEFT JOIN article_translations fallback ON fallback.article_id=a.id AND fallback.language='ar' " +
         "ORDER BY v.sort_order, v.created_at DESC LIMIT 50"
       ).bind(language).all();
-      return json({ videos: result.results || [] }, 200, corsOrigin);
+      const videos = (result.results || []).map((video) => {
+        const isLocal = String(video.external_url || "").startsWith("/api/media/");
+        return {
+          ...video,
+          is_local: isLocal,
+          video_url: isLocal ? new URL(video.external_url, request.url).toString() : null
+        };
+      });
+      return json({ videos }, 200, corsOrigin);
     }
 
 
@@ -544,7 +1091,7 @@ export default {
       const categorySlug = url.searchParams.get("category");
       if (slug) {
         const article = await env.DB.prepare(
-          "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at," +
+          "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.cover_media_id," +
           "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr," +
           "COALESCE(selected.title,fallback.title) AS title," +
           "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt," +
@@ -557,17 +1104,32 @@ export default {
           "AND (selected.article_id IS NOT NULL OR fallback.article_id IS NOT NULL) LIMIT 1"
         ).bind(language,slug).first();
         if (!article) return json({error:"article_not_found"},404,corsOrigin);
-        return json({article},200,corsOrigin);
+        const coverImageUrl = article.cover_media_id
+          ? new URL("/api/media/" + encodeURIComponent(article.cover_media_id), request.url).toString()
+          : null;
+        const videoResult = await env.DB.prepare(
+          "SELECT id, provider, external_url, external_id, title, created_at FROM videos WHERE article_id=? ORDER BY sort_order, created_at"
+        ).bind(article.id).all();
+        const videos = (videoResult.results || []).map((video) => {
+          const isLocal = String(video.external_url || "").startsWith("/api/media/");
+          return {
+            ...video,
+            is_local: isLocal,
+            video_url: isLocal ? new URL(video.external_url, request.url).toString() : null
+          };
+        });
+        return json({article:{...article,cover_image_url:coverImageUrl,videos}},200,corsOrigin);
       }
       const rawLimit=Number.parseInt(url.searchParams.get("limit")||"30",10);
       const limit=Number.isFinite(rawLimit)?Math.min(Math.max(rawLimit,1),50):30;
       const categoryFilter=categorySlug?" AND c.slug = ?":"";
       const sql=
-        "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,"+
+        "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.cover_media_id,"+
         "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr,"+
         "COALESCE(selected.title,fallback.title) AS title,"+
         "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt,"+
-        "COALESCE(selected.language,fallback.language) AS content_language "+
+        "COALESCE(selected.language,fallback.language) AS content_language,"+
+        "(SELECT COUNT(*) FROM videos v WHERE v.article_id=a.id) AS video_count "+
         "FROM articles a LEFT JOIN categories c ON c.id=a.category_id "+
         "LEFT JOIN article_translations selected ON selected.article_id=a.id AND selected.language=? "+
         "LEFT JOIN article_translations fallback ON fallback.article_id=a.id AND fallback.language='ar' "+
@@ -576,7 +1138,13 @@ export default {
         " ORDER BY a.is_breaking DESC,a.is_featured DESC,a.published_at DESC LIMIT ?";
       const query=env.DB.prepare(sql);
       const result=categorySlug?await query.bind(language,categorySlug,limit).all():await query.bind(language,limit).all();
-      return json({articles:result.results||[]},200,corsOrigin);
+      const articles=(result.results||[]).map((article)=>({
+        ...article,
+        cover_image_url:article.cover_media_id
+          ? new URL("/api/media/" + encodeURIComponent(article.cover_media_id),request.url).toString()
+          : null
+      }));
+      return json({articles},200,corsOrigin);
     }
 
     if (url.pathname === "/api/admin/article" && request.method === "GET") {

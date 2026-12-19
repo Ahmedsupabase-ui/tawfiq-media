@@ -332,3 +332,236 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7774ff; outline-offs
 .public-video-card h2 { margin:12px 0 7px; color:#111638; font-size:18px; line-height:1.7; }
 .public-video-card p { margin:0; color:#7b8297; font-size:12px; line-height:1.8; }
 @media(max-width:680px) { .public-video-grid { grid-template-columns:1fr; gap:11px; } .public-video-card { padding:18px; } }
+
+
+/* Imported social post covers */
+.public-article-image { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:14px; margin:0 0 14px; background:#eef0f5; }
+.public-article-detail-image { display:block; width:100%; max-height:560px; object-fit:cover; border-radius:18px; margin:18px 0 24px; background:#eef0f5; }
+
+
+/* Editorial polish: clear media hierarchy, accessible controls and transparent brand mark */
+.brand-image {
+  background: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  object-fit: contain;
+}
+.hero-art .brand-image {
+  filter: brightness(0) invert(1);
+}
+.site-header .brand-image {
+  width: 112px;
+  height: 88px;
+}
+.site-footer .brand-image {
+  width: 112px;
+  height: 88px;
+}
+.public-article-card {
+  display: flex;
+  flex-direction: column;
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.public-article-card:hover {
+  transform: translateY(-3px);
+  border-color: #d4d5f5;
+  box-shadow: 0 15px 36px rgba(15,20,61,.08);
+}
+.public-article-card h2 { line-height: 1.75; }
+.public-article-card > p { flex: 1; }
+.public-video-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: #302dd1 !important;
+  background: #f0efff;
+  font-size: 11px;
+  font-weight: 800;
+}
+.public-video-player {
+  width: 100%;
+  margin: 18px 0 22px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #080d20;
+  aspect-ratio: 16 / 9;
+}
+.public-video-player video,
+.public-video-player iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: contain;
+  background: #080d20;
+}
+.public-video-fallback {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 11px 15px;
+  border-radius: 10px;
+  color: #302dd1;
+  background: #f0efff;
+  font-weight: 800;
+  text-decoration: none;
+}
+.public-video-card .public-video-player { margin: 12px 0 16px; }
+.team-page .page-intro { max-width: 780px; }
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin: 30px 0 56px;
+}
+.team-card {
+  position: relative;
+  min-width: 0;
+  min-height: 205px;
+  display: flex;
+  flex-direction: column;
+  padding: 22px;
+  overflow: hidden;
+  border: 1px solid #e4e6ef;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #fff 0%, #fbfbff 100%);
+  box-shadow: 0 8px 26px rgba(15,20,61,.035);
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.team-card::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: -30px;
+  bottom: -54px;
+  width: 140px;
+  height: 140px;
+  border: 1px solid rgba(48,45,209,.08);
+  border-radius: 50%;
+  box-shadow: 0 0 0 18px rgba(48,45,209,.025), 0 0 0 36px rgba(48,45,209,.018);
+}
+.team-card:hover {
+  transform: translateY(-3px);
+  border-color: #d5d5f6;
+  box-shadow: 0 16px 36px rgba(15,20,61,.08);
+}
+.team-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 22px;
+}
+.team-card-number {
+  color: #969bb2;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+}
+.team-card-mark {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  color: #fff;
+  background: linear-gradient(135deg, #11165e, #403be0);
+  box-shadow: 0 8px 16px rgba(42,39,190,.16);
+  font-size: 19px;
+  font-weight: 900;
+}
+.team-card-role {
+  color: #4540c8;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.8;
+}
+.team-card h2 {
+  margin: 8px 0 15px;
+  color: #111638;
+  font-size: clamp(16px, 1.5vw, 19px);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.team-card-brand {
+  margin-top: auto;
+  color: #a1a4b7;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  direction: ltr;
+  text-align: start;
+}
+@media (max-width: 900px) {
+  .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .team-grid { grid-template-columns: 1fr; gap: 12px; margin-top: 20px; }
+  .team-card { min-height: 175px; padding: 19px; }
+  .site-header .brand-image { width: 92px; height: 76px; }
+  .site-footer .brand-image { width: 92px; height: 76px; }
+  .public-video-player { border-radius: 12px; }
+}
+
+
+
+
+/* Restore the complete logo artwork and keep it proportionate across layouts. */
+.brand-image {
+  display: block;
+  width: 82px;
+  height: 82px;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  object-position: center;
+  border: 0;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.site-header .brand-image {
+  width: 82px;
+  height: 82px;
+  filter: brightness(0) saturate(100%) invert(9%) sepia(35%) saturate(2700%) hue-rotate(211deg) brightness(40%);
+}
+.site-footer .brand-image {
+  width: 78px;
+  height: 78px;
+}
+.brand-lockup--compact .brand-image {
+  width: min(118px, 32vw);
+  height: auto;
+  max-height: 118px;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+}
+.hero-art .brand-image {
+  filter: brightness(0) invert(1);
+}
+.hero-emblem {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  width: 100%;
+}
+.hero-art {
+  overflow: hidden;
+}
+@media (max-width: 680px) {
+  .site-header .brand-image {
+    width: 70px;
+    height: 70px;
+  }
+  .site-footer .brand-image {
+    width: 70px;
+    height: 70px;
+  }
+  .brand-lockup--compact .brand-image {
+    width: min(96px, 30vw);
+    max-height: 96px;
+    height: auto;
+  }
+}

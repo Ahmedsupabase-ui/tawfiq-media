@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight, CheckCircle2, CircleAlert, ExternalLink, FileImage, ImagePlus,
+  ArrowRight, CheckCircle2, CircleAlert, ExternalLink, Facebook, FileImage, ImagePlus,
   LoaderCircle, PlayCircle, Plus, RefreshCw, Search, ShieldCheck, Trash2,
   UploadCloud, UserCog, Video, X, Pencil, Copy, Check, Link2, LockKeyhole
 } from "lucide-react";
@@ -31,7 +31,11 @@ async function parseApi(response) {
       last_super_admin: "لا يمكن إزالة صلاحية آخر مدير عام نشط.",
       cannot_remove_own_super_admin: "لا يمكنك إزالة صلاحية المدير العام عن حسابك.",
       cannot_change_own_status: "لا يمكنك تعطيل حسابك الحالي.",
-      team_member_not_found: "لم يتم العثور على عضو الفريق."
+      team_member_not_found: "لم يتم العثور على عضو الفريق.",
+      facebook_app_credentials_invalid: "تحقق من App ID وApp Secret من إعدادات تطبيق Meta.",
+      facebook_app_not_configured: "أدخل بيانات تطبيق Meta واحفظها أولًا.",
+      facebook_credentials_save_failed: "تعذر حفظ بيانات Meta مشفّرة. تحقق من إعداد الخادم.",
+      facebook_integration_not_configured: "لم يتم إعداد ربط فيسبوك بعد."
     };
     throw new Error(messages[data.error] || data.error || "تعذر إكمال العملية. حاول مرة أخرى.");
   }
@@ -289,6 +293,146 @@ export function VideosManager({ getToken, onBack }) {
           </article>
         ))}</div>}
       {deleting && <ConfirmDialog title="حذف رابط الفيديو؟" description={`سيتم حذف رابط «${deleting.title || deleting.article_title}» من قاعدة البيانات. لن يتم حذف الفيديو من المنصة الأصلية.`} confirmLabel="حذف الرابط" busy={busy} onCancel={() => !busy && setDeleting(null)} onConfirm={removeVideo}/>}
+    </section>
+  );
+}
+
+
+export function FacebookSyncManager({ getToken, onBack }) {
+  const request = useAdminApi(getToken);
+  const [status, setStatus] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [appId, setAppId] = useState("");
+  const [appSecret, setAppSecret] = useState("");
+  const [showCredentials, setShowCredentials] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [copied, setCopied] = useState("");
+
+  const resultCode = new URLSearchParams(window.location.search).get("facebook");
+  const resultMessages = {
+    connected: "تم ربط صفحة فيسبوك بنجاح. ستصل المنشورات الجديدة تلقائيًا.",
+    authorization_failed: "لم تكتمل موافقة فيسبوك. حاول الاتصال مجددًا.",
+    authorization_expired: "انتهت صلاحية طلب الربط. اضغط الاتصال مرة أخرى.",
+    page_not_found: "لم تظهر الصفحة المطلوبة ضمن الصفحات التي يديرها الحساب الذي وافق على الربط.",
+    page_permission_required: "الحساب لا يملك إحدى صلاحيات إدارة الصفحة المطلوبة. امنح مدير الصفحة صلاحية إدارة المحتوى أو الإشراف ثم أعد المحاولة.",
+    connection_failed: "لم يكتمل الربط مع Meta. تحقق من إعدادات التطبيق وصلاحياته ثم أعد المحاولة."
+  };
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await request("/api/admin/integrations/facebook/status");
+      setStatus(data);
+      setAppId(data.appId || "");
+    } catch (e) {
+      setError(e.message || "تعذر قراءة حالة ربط فيسبوك.");
+    } finally {
+      setLoading(false);
+    }
+  }, [request]);
+
+  useEffect(() => { reload(); }, [reload]);
+
+  async function saveCredentials(event) {
+    event.preventDefault();
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await request("/api/admin/integrations/facebook/configure", {
+        method: "POST",
+        body: JSON.stringify({ appId, appSecret })
+      });
+      setAppSecret("");
+      setShowCredentials(false);
+      setMessage("تم حفظ بيانات التطبيق بصورة مشفّرة داخل الخادم.");
+      await reload();
+    } catch (e) {
+      setError(e.message || "تعذر حفظ بيانات التطبيق.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function connectPage() {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const data = await request("/api/admin/integrations/facebook/connect", { method: "POST" });
+      if (!data.url) throw new Error("لم يتم إنشاء رابط موافقة فيسبوك.");
+      window.location.assign(data.url);
+    } catch (e) {
+      setError(e.message || "تعذر بدء الربط.");
+      setBusy(false);
+    }
+  }
+
+  async function copyValue(value, key) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(key);
+      window.setTimeout(() => setCopied(""), 1500);
+    } catch {
+      setError("تعذر النسخ. حدّد النص وانسخه يدويًا.");
+    }
+  }
+
+  const connected = Boolean(status?.connected);
+  return (
+    <section className="admin-workspace" dir="rtl">
+      <div className="admin-workspace-heading">
+        <div><span className="admin-kicker">FACEBOOK PAGE SYNC</span><h1>ربط صفحة فيسبوك</h1><p>اربط الصفحة مرة واحدة، ثم تُستورد المنشورات الجديدة تلقائيًا إلى الأخبار.</p></div>
+        <button className="admin-secondary-button" type="button" onClick={onBack}><ArrowRight size={17}/> لوحة التحكم</button>
+      </div>
+      {resultCode && resultMessages[resultCode] && <Alert kind={resultCode === "connected" ? "success" : "error"}>{resultMessages[resultCode]}</Alert>}
+      {error && <Alert>{error}</Alert>}
+      {message && <Alert kind="success">{message}</Alert>}
+      {loading ? <div className="admin-module-empty"><LoaderCircle className="admin-spin" size={24}/> جارٍ فحص حالة الربط…</div> : (
+        <>
+          <div className="admin-team-notice">
+            <ShieldCheck size={19}/>
+            <span>تتم المصادقة عبر نافذة Meta الرسمية. لا نطلب كلمة مرور فيسبوك، ولا نحفظ رموز الوصول مكشوفة؛ تُشفّر بيانات الاعتماد داخل الخادم.</span>
+          </div>
+          <div className="admin-workspace-stats">
+            <div><span>حالة الربط</span><strong>{connected ? "متصل" : "غير متصل"}</strong></div>
+            <div><span>رقم الصفحة</span><strong dir="ltr">61568465128849</strong></div>
+            <div><span>آخر مزامنة</span><strong>{status?.page?.lastSyncAt ? dateText(status.page.lastSyncAt) : "لم تبدأ بعد"}</strong></div>
+          </div>
+          {connected && (
+            <div className="admin-team-notice">
+              <CheckCircle2 size={19}/>
+              <span>الصفحة المتصلة: <strong>{status.page?.name || "Facebook Page"}</strong>. ستستقبل المنصة إشعارات المنشورات الجديدة من الصفحة.</span>
+            </div>
+          )}
+          {(!status?.configured || showCredentials) && (
+            <form className="admin-upload-panel" onSubmit={saveCredentials}>
+              <div className="admin-panel-heading"><span className="admin-module-icon"><ShieldCheck size={21}/></span><div><strong>بيانات تطبيق Meta</strong><small>أدخل App ID وApp Secret من إعدادات تطبيق Tawfiq Media في Meta for Developers. يُرسل السر إلى الخادم عبر HTTPS ويُحفظ مشفّرًا.</small></div></div>
+              {!status?.configured && <div className="admin-help-text">أنشئ التطبيق من <a href="https://developers.facebook.com/apps/" target="_blank" rel="noreferrer">Meta for Developers</a>، واختر حالة الاستخدام Manage everything on your Page، ثم انسخ App ID وApp Secret من App settings → Basic. لا ترسل السر في رسالة أو بريد.</div>}
+              <div className="admin-form-grid">
+                <label className="admin-field"><span>App ID *</span><input required inputMode="numeric" dir="ltr" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="رقم التطبيق"/></label>
+                <label className="admin-field"><span>App Secret *</span><input required type="password" dir="ltr" autoComplete="off" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} placeholder="سر التطبيق"/></label>
+              </div>
+              <div className="admin-form-actions"><button className="admin-primary-button" type="submit" disabled={busy || !appId.trim() || !appSecret.trim()}>{busy ? <LoaderCircle className="admin-spin" size={17}/> : <ShieldCheck size={17}/>} حفظ مشفّر</button>{status?.configured && <button className="admin-secondary-button" type="button" onClick={() => setShowCredentials(false)} disabled={busy}>إلغاء</button>}</div>
+            </form>
+          )}
+          {status?.configured && (
+            <div className="admin-upload-panel">
+              <div className="admin-panel-heading"><span className="admin-module-icon"><Facebook size={21}/></span><div><strong>التفويض عبر فيسبوك</strong><small>سيطلب Meta موافقتك على صلاحيات الصفحة اللازمة للمزامنة.</small></div></div>
+              <div className="admin-form-actions"><button type="button" className="admin-primary-button" onClick={connectPage} disabled={busy || connected}>{busy ? <LoaderCircle className="admin-spin" size={17}/> : <ExternalLink size={17}/>} {connected ? "الصفحة متصلة" : "ربط صفحة فيسبوك"}</button><button type="button" className="admin-secondary-button" onClick={() => setShowCredentials(true)} disabled={busy}>تغيير بيانات التطبيق</button></div>
+            </div>
+          )}
+          <div className="admin-upload-panel">
+            <div className="admin-panel-heading"><span className="admin-module-icon"><Link2 size={21}/></span><div><strong>إعداد Webhooks في Meta</strong><small>استخدم القيم التالية في إعدادات تطبيق Meta.</small></div></div>
+            <label className="admin-field"><span>Callback URL</span><div className="admin-copy-value" dir="ltr"><code>{status?.callbackUrl}</code><button type="button" onClick={() => copyValue(status?.callbackUrl || "", "callback")}><Copy size={15}/>{copied === "callback" ? "نُسخ" : "نسخ"}</button></div></label>
+            <label className="admin-field"><span>Verify Token</span><div className="admin-copy-value" dir="ltr"><code>{status?.verificationToken || "غير متاح"}</code><button type="button" onClick={() => copyValue(status?.verificationToken || "", "verify")} disabled={!status?.verificationToken}><Copy size={15}/>{copied === "verify" ? "نُسخ" : "نسخ"}</button></div></label>
+            <p className="admin-help-text">في لوحة Meta افتح Webhooks، اختر Page، ثم اشترك في الحقل feed. أضف Callback URL وVerify Token أعلاه. أضف عنوان التحويل OAuth التالي إلى Valid OAuth Redirect URIs:</p>
+            <code className="admin-mono-block" dir="ltr">https://tawfiq-media.net/api/integrations/facebook/callback</code>
+          </div>
+          <div className="admin-workspace-footer">
+            <button type="button" className="admin-secondary-button" onClick={reload} disabled={busy}><RefreshCw size={16}/> تحديث الحالة</button>
+          </div>
+        </>
+      )}
     </section>
   );
 }
