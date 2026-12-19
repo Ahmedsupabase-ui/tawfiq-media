@@ -315,7 +315,7 @@ export function FacebookSyncManager({ getToken, onBack }) {
     connected: "تم ربط صفحة فيسبوك بنجاح. ستصل المنشورات الجديدة تلقائيًا.",
     authorization_failed: "لم تكتمل موافقة فيسبوك. حاول الاتصال مجددًا.",
     authorization_expired: "انتهت صلاحية طلب الربط. اضغط الاتصال مرة أخرى.",
-    page_not_found: "لم يظهرَت الصفحة المطلوبة ضمن الصفحات التي يديرها الحساب الذي وافق على الربط.",
+    page_not_found: "لم تظهر الصفحة المطلوبة ضمن الصفحات التي يديرها الحساب الذي وافق على الربط.",
     page_permission_required: "الحساب لا يملك إحدى صلاحيات إدارة الصفحة المطلوبة. امنح مدير الصفحة صلاحية إدارة المحتوى أو الإشراف ثم أعد المحاولة.",
     connection_failed: "لم يكتمل الربط مع Meta. تحقق من إعدادات التطبيق وصلاحياته ثم أعد المحاولة."
   };
@@ -345,6 +345,7 @@ export function FacebookSyncManager({ getToken, onBack }) {
         body: JSON.stringify({ appId, appSecret })
       });
       setAppSecret("");
+      setShowCredentials(false);
       setMessage("تم حفظ بيانات التطبيق بصورة مشفّرة داخل الخادم.");
       await reload();
     } catch (e) {
