@@ -1228,12 +1228,14 @@ export default {
     }
 
     if (url.pathname === "/api/public/team" && request.method === "GET") {
+      const language = url.searchParams.get("language") === "fr" ? "fr" : "ar";
       const result = await env.DB.prepare(
-        "SELECT id, display_name, bio, avatar_media_id FROM authors WHERE is_active = 1 ORDER BY display_name COLLATE NOCASE"
+        "SELECT id, display_name, bio, position_ar, position_fr, avatar_media_id FROM authors WHERE is_active = 1 ORDER BY sort_order, created_at, display_name COLLATE NOCASE"
       ).all();
       const members = (result.results || []).map((member) => ({
         id: member.id,
         display_name: member.display_name,
+        position: language === "fr" ? (member.position_fr || member.position_ar || "") : (member.position_ar || ""),
         bio: member.bio || "",
         avatar_url: member.avatar_media_id
           ? new URL("/api/media/" + encodeURIComponent(member.avatar_media_id), request.url).toString()
