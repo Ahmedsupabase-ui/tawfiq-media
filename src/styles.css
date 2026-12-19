@@ -1417,3 +1417,85 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) {
   .breaking-ticker-items { scroll-behavior: auto; }
 }
+
+/* Animated wordmark: keep the emblem still and animate only the lettering. */
+.brand-image {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  background: transparent;
+  -webkit-mask: none;
+  mask: none;
+  --brand-logo-color: var(--brand-midnight, #080d46);
+}
+.brand-lockup--light .brand-image,
+.site-footer .brand-image,
+.brand-lockup--compact .brand-image {
+  --brand-logo-color: #fff;
+  background: transparent;
+}
+.brand-image::before,
+.brand-image::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: block;
+  background-color: var(--brand-logo-color);
+  -webkit-mask-image: url("/tawfiq-logo-mask.webp");
+  mask-image: url("/tawfiq-logo-mask.webp");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+.brand-image::before {
+  left: 0;
+  width: 34%;
+  -webkit-mask-size: 294.12% 100%;
+  mask-size: 294.12% 100%;
+  -webkit-mask-position: left center;
+  mask-position: left center;
+}
+.brand-image::after {
+  right: 0;
+  width: 66%;
+  -webkit-mask-size: 151.52% 100%;
+  mask-size: 151.52% 100%;
+  -webkit-mask-position: right center;
+  mask-position: right center;
+}
+.site-header .brand-image::after {
+  background: linear-gradient(
+    110deg,
+    var(--brand-logo-color) 0%,
+    var(--brand-logo-color) 34%,
+    #5b61df 49%,
+    #777cff 54%,
+    var(--brand-logo-color) 70%,
+    var(--brand-logo-color) 100%
+  );
+  background-size: 240% 100%;
+  transform-origin: center center;
+  animation: tawfiqWordmarkMotion 4.2s ease-in-out infinite;
+  will-change: transform, background-position, filter;
+}
+@keyframes tawfiqWordmarkMotion {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    background-position: 100% 50%;
+    filter: drop-shadow(0 0 0 rgba(91,97,223,0));
+  }
+  42%, 58% {
+    transform: translate3d(0, -2px, 0) scale(1.012);
+    background-position: 0 50%;
+    filter: drop-shadow(0 2px 4px rgba(91,97,223,.24));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-header .brand-image::after {
+    animation: none;
+    transform: none;
+    background: var(--brand-logo-color);
+    filter: none;
+    will-change: auto;
+  }
+}
