@@ -503,3 +503,66 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7774ff; outline-offs
   .site-footer .brand-image { width: 92px; height: 76px; }
   .public-video-player { border-radius: 12px; }
 }
+
+
+/* Advertising and partnerships section */
+.partner-promo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  margin-top: 34px;
+  margin-bottom: 42px;
+  padding: clamp(24px, 4vw, 38px);
+  border: 1px solid rgba(122,126,255,.2);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 9% 14%, rgba(115,111,255,.22), transparent 33%),
+    linear-gradient(125deg, #11183f 0%, #20266b 55%, #302cb0 100%);
+  color: #fff;
+  box-shadow: 0 18px 42px rgba(19,24,73,.13);
+}
+.partner-promo-copy { max-width: 720px; }
+.partner-promo-kicker {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 12px;
+  color: #c9caff;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1.3px;
+}
+.partner-promo h2 {
+  margin: 0 0 10px;
+  color: #fff;
+  font-size: clamp(21px, 3vw, 30px);
+  line-height: 1.55;
+}
+.partner-promo p {
+  margin: 0;
+  color: rgba(255,255,255,.76);
+  font-size: 13px;
+  line-height: 2;
+}
+.partner-promo-link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid rgba(255,255,255,.48);
+  border-radius: 12px;
+  color: #151a50;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  text-decoration: none;
+  transition: transform .18s ease, background .18s ease;
+}
+.partner-promo-link:hover { transform: translateY(-2px); background: #f0efff; }
+@media(max-width:700px) {
+  .partner-promo { align-items: stretch; flex-direction: column; gap: 18px; border-radius: 17px; }
+  .partner-promo-link { width: 100%; }
+}
