@@ -323,16 +323,10 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
     const lines = message.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
     const title = (lines[0] || "منشور جديد من صفحة فيسبوك").replace(/\s+/g, " ").slice(0, 150);
     const excerpt = message.replace(/\s+/g, " ").slice(0, 450) || null;
-    const bodyParts = lines.map((part) =>
-      "<p>" + escapeFacebookHtml(part).replace(/\n/g, "<br>") + "</p>"
-    );
+    const bodyParts = [...lines];
     const postUrl = safeFacebookPostUrl(post.permalink_url);
-    if (postUrl) {
-      bodyParts.push(
-        '<p><a href="' + escapeFacebookHtml(postUrl) + '" target="_blank" rel="noopener noreferrer">المصدر: صفحة فيسبوك</a></p>'
-      );
-    }
-    if (!bodyParts.length) bodyParts.push("<p>منشور جديد من صفحة فيسبوك الرسمية.</p>");
+    if (postUrl) bodyParts.push("المصدر على فيسبوك: " + postUrl);
+    if (!bodyParts.length) bodyParts.push("منشور جديد من صفحة فيسبوك الرسمية.");
 
     const articleId = crypto.randomUUID();
     const slug = ("facebook-" + postId.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()).slice(0, 110);
