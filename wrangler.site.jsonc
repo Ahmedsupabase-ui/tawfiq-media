@@ -14,8 +14,11 @@
       "custom_domain": true
     }
   ],
+  "main": "./src/site-worker.js",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "none"
   }
 }
