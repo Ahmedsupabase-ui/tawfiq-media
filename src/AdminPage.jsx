@@ -28,7 +28,7 @@ function errorMessage(error) {
     too_many_attempts: "تم تجاوز عدد محاولات الدخول. حاول بعد 15 دقيقة.",
     invalid_activation_code: "رمز التفعيل غير صحيح.",
     activation_unavailable: "تفعيل الحساب غير متاح حاليًا. تحقق من إعدادات الخادم.",
-    admin_activation_not_available: "الحساب الإداري مفعّل مسبقًا أو يحتاج إلى مراجعة.",
+    admin_activation_not_available: "تعذر إكمال ربط الدخول. راجع حالة حساب المدير دون إنشاء حساب جديد.",
     password_too_weak: "يجب أن تتكون كلمة المرور من 12 حرفًا على الأقل.",
     current_password_incorrect: "كلمة المرور الحالية غير صحيحة.",
     unauthorized: "انتهت الجلسة. سجّل الدخول مجددًا.",
@@ -132,14 +132,14 @@ export default function AdminPage() {
             <div className="admin-brand"><img src="/tawfiq-logo.webp" alt="التوفيق ميديا" /><div><strong>التوفيق ميديا</strong><span>TAWFIQ MEDIA · ADMIN</span></div></div>
             {mode === "loading" && <div className="admin-loading"><span className="admin-spinner" /><p>جارٍ التحقق من جلسة الدخول…</p></div>}
             {mode === "activate" && <div className="admin-form-wrap">
-              <span className="admin-eyebrow">الخطوة الأولى · تفعيل آمن</span><h1>تأمين حساب المدير</h1>
-              <p className="admin-description">أدخل رمز التفعيل المؤقت، ثم اختر كلمة مرور خاصة بك.</p>
+              <span className="admin-eyebrow">استعادة الوصول · حساب المدير</span><h1>إكمال ربط بيانات الدخول</h1>
+              <p className="admin-description">حساب المدير وصلاحياته موجودة. بعد تحديث نظام تسجيل الدخول، لم تنتقل كلمة مرور المزوّد السابق. أدخل رمز الاستعادة المخصص للخادم واختر كلمة مرور للنظام الحالي؛ لن يتم إنشاء حساب جديد.</p>
               <form onSubmit={handleActivation}>
-                <label htmlFor="setup-secret">رمز التفعيل</label><input id="setup-secret" autoComplete="off" value={setupSecret} onChange={(e) => setSetupSecret(e.target.value)} required />
+                <label htmlFor="setup-secret">رمز الاستعادة</label><input id="setup-secret" autoComplete="off" value={setupSecret} onChange={(e) => setSetupSecret(e.target.value)} required />
                 <label htmlFor="new-password">كلمة المرور الجديدة</label><input id="new-password" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
                 <label htmlFor="confirm-password">تأكيد كلمة المرور</label><input id="confirm-password" type="password" autoComplete="new-password" minLength={12} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
                 <p className="admin-hint">استخدم 12 حرفًا على الأقل، ولا تشارك كلمة المرور مع أي شخص.</p>
-                <button className="admin-submit" disabled={busy}>{busy ? "جارٍ التفعيل…" : "تفعيل الحساب"}</button>
+                <button className="admin-submit" disabled={busy}>{busy ? "جارٍ ربط الدخول…" : "إكمال ربط الدخول"}</button>
               </form>
             </div>}
             {mode === "login" && <div className="admin-form-wrap">
