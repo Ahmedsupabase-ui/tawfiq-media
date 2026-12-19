@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, ArrowUpLeft, BookOpen, Check, Clapperboard,
+  ArrowLeft, ArrowRight, ArrowUpLeft, BookOpen, Check, Clapperboard, Copy,
   Facebook, FileText, Globe2, Menu, MessageCircle, Newspaper, Phone,
   Play, Radio, Search, Users, UserRound, X, Clock, AlertCircle
 } from "lucide-react";
@@ -85,6 +85,15 @@ function ArticleCard({ article, lang, onOpen, compact = false }) {
     </button>
   );
 }
+
+function AdSlot({lang,placement}){
+ const [ads,setAds]=useState([]);
+ useEffect(()=>{let active=true;getApi("/api/public/ads?placement="+encodeURIComponent(placement)).then(d=>{if(active)setAds(Array.isArray(d.ads)?d.ads:[]);}).catch(()=>{if(active)setAds([]);});return()=>{active=false;};},[placement]);
+ if(!ads.length)return null;
+ return <section className={"ad-slot ad-slot--"+placement} aria-label={lang==="ar"?"إعلانات ورعاية":"Publicités et partenariats"}>{ads.map(a=><a className="ad-card" key={a.id} href={API_BASE+a.click_url} target="_blank" rel="sponsored noopener noreferrer"><img src={API_BASE+a.image_url} alt={lang==="fr"?(a.alt_fr||a.name):(a.alt_ar||a.name)} loading="lazy"/><span><small>{lang==="ar"?"إعلان":"PUBLICITÉ"}</small><strong>{a.name}</strong></span></a>)}</section>;
+}
+function setMetaContent(selector,content,attribute,key){if(!content)return;let el=document.head.querySelector(selector);if(!el){el=document.createElement("meta");el.setAttribute(attribute,key);document.head.appendChild(el);}el.setAttribute("content",content);}
+function setCanonicalUrl(value){let link=document.head.querySelector('link[rel="canonical"]');if(!link){link=document.createElement("link");link.rel="canonical";document.head.appendChild(link);}link.href=value;}
 
 function ArticleCollection({ lang, category, limit = 30, onOpen, icon: Icon = Newspaper }) {
   const { articles, status } = useArticles(lang, category, limit);
@@ -193,6 +202,7 @@ function HomePage({ lang, copy, setPage }) {
           <span className="art-label art-label-bottom">{rtl ? "صورة" : "IMAGE"}</span>
         </div>
       </section>
+      <AdSlot lang={lang} placement="home_top" />
 
       <section className="category-section container">
         <SectionHeading eyebrow={rtl ? "اكتشف المحتوى" : "EXPLORER"} title={copy.categories} description={copy.categoriesText} lang={lang} />
@@ -216,6 +226,7 @@ function HomePage({ lang, copy, setPage }) {
           ) : <EmptyState lang={lang} />)}
         </div>
       </section>
+      <AdSlot lang={lang} placement="home_mid" />
 
       <section className="editorial-strip container">
         <div className="editorial-strip-icon"><Radio size={26} /></div>
@@ -237,6 +248,7 @@ function ListingPage({ lang, copy, page, setPage }) {
   return (
     <main className="inner-page container">
       <PageIntro eyebrow={detail.tag} title={detail.title} description={detail.text} icon={Icon} />
+      <AdSlot lang={lang} placement="news_top" />
       <ArticleCollection lang={lang} category={detail.category} onOpen={(slug) => setPage("article:" + slug)} icon={Icon} />
     </main>
   );
@@ -265,8 +277,19 @@ function ArticlePage({ lang, slug, setPage }) {
     return () => { active = false; };
   }, [slug, lang]);
   useEffect(() => {
-    if (article?.title) document.title = article.title + " | TAWFIQ MEDIA";
-  }, [article]);
+    if(!article?.title)return;
+    const title=article.seo_title||article.title,description=article.seo_description||article.excerpt||article.title;
+    const canonical=window.location.origin+window.location.pathname;
+    document.title=title+" | TAWFIQ MEDIA";
+    setMetaContent('meta[name="description"]',description,"name","description");
+    setMetaContent('meta[property="og:title"]',title,"property","og:title");
+    setMetaContent('meta[property="og:description"]',description,"property","og:description");
+    setMetaContent('meta[property="og:type"]',"article","property","og:type");
+    setMetaContent('meta[property="og:url"]',canonical,"property","og:url");
+    if(article.cover_image_url)setMetaContent('meta[property="og:image"]',article.cover_image_url,"property","og:image");
+    setMetaContent('meta[name="twitter:card"]',"summary_large_image","name","twitter:card");
+    setCanonicalUrl(canonical);
+  },[article]);
   if (status === "loading") return <main className="inner-page container"><div className="feed-status">{lang === "ar" ? "جارٍ تحميل المادة الصحفية…" : "Chargement de l’article…"}</div></main>;
   if (status === "error" || !article) return <main className="inner-page container"><EmptyState lang={lang} title={lang === "ar" ? "المادة غير متاحة" : "Article indisponible"} description={lang === "ar" ? "قد يكون الرابط غير صحيح أو أن المادة لم تعد منشورة." : "Le lien est invalide ou l’article n’est plus publié."} icon={AlertCircle} /><button className="button-quiet back-button" onClick={() => setPage("news")}>{lang === "ar" ? "العودة إلى الأخبار" : "Retour aux actualités"}</button></main>;
   const category = lang === "fr" ? article.category_fr : article.category_ar;
@@ -282,6 +305,11 @@ function ArticlePage({ lang, slug, setPage }) {
         </div>
         <h1>{article.title}</h1>
         {article.excerpt && <p className="article-lead">{article.excerpt}</p>}
+        <div className="article-share-actions">
+          <a href={"https://www.facebook.com/sharer/sharer.php?u="+encodeURIComponent(window.location.href)} target="_blank" rel="noreferrer"><Facebook size={15}/> {lang==="ar"?"مشاركة":"Partager"}</a>
+          <a href={"https://wa.me/?text="+encodeURIComponent(article.title+" "+window.location.href)} target="_blank" rel="noreferrer"><MessageCircle size={15}/> WhatsApp</a>
+          <button type="button" onClick={()=>navigator.clipboard?.writeText(window.location.href)}><Copy size={15}/> {lang==="ar"?"نسخ الرابط":"Copier le lien"}</button>
+        </div>
         {article.cover_image_url && <img className="article-cover" src={article.cover_image_url} alt={article.title} />}
         {article.content_language && article.content_language !== lang && <p className="language-fallback-note">{lang === "ar" ? "هذه المادة متاحة حاليًا باللغة الفرنسية فقط." : "Cet article est actuellement disponible en arabe uniquement."}</p>}
         <div className="article-body">{bodyParagraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>
@@ -292,6 +320,7 @@ function ArticlePage({ lang, slug, setPage }) {
           </section>
         )}
       </article>
+      <AdSlot lang={lang} placement="article_bottom" />
     </main>
   );
 }
@@ -445,31 +474,32 @@ function Footer({ lang, copy, setPage }) {
   );
 }
 
-function routeFromHash() {
-  const raw = window.location.hash.replace(/^#\/?/, "");
-  const parts = raw.split("/").filter(Boolean);
-  if (parts[0] === "article" && parts[1]) return "article:" + decodeURIComponent(parts.slice(1).join("/"));
-  if (parts[0] === "category" && parts[1]) return "category:" + decodeURIComponent(parts.slice(1).join("/"));
-  const valid = ["home", "news", "reports", "programs", "videos", "team", "about", "contact"];
-  return valid.includes(parts[0]) ? parts[0] : "home";
+function routeFromLocation(){
+ const pp=window.location.pathname.replace(/^\/+|\/+$/g,"").split("/").filter(Boolean);
+ const valid=["home","news","reports","programs","videos","team","about","contact"];
+ if(pp[0]==="article"&&pp[1])return "article:"+decodeURIComponent(pp.slice(1).join("/"));
+ if(pp[0]==="category"&&pp[1])return "category:"+decodeURIComponent(pp.slice(1).join("/"));
+ if(valid.includes(pp[0]))return pp[0];
+ const hp=window.location.hash.replace(/^#\/?/,"").split("/").filter(Boolean);
+ if(hp[0]==="article"&&hp[1])return "article:"+decodeURIComponent(hp.slice(1).join("/"));
+ if(hp[0]==="category"&&hp[1])return "category:"+decodeURIComponent(hp.slice(1).join("/"));
+ return valid.includes(hp[0])?hp[0]:"home";
 }
-
-function hashForPage(page) {
-  if (page.startsWith("article:")) return "#/article/" + encodeURIComponent(page.slice(8));
-  if (page.startsWith("category:")) return "#/category/" + encodeURIComponent(page.slice(9));
-  return page === "home" ? "" : "#/" + page;
+function pathForPage(page){
+ if(page.startsWith("article:"))return "/article/"+encodeURIComponent(page.slice(8));
+ if(page.startsWith("category:"))return "/category/"+encodeURIComponent(page.slice(9));
+ return page==="home"?"/":"/"+page;
 }
 
 export default function App() {
   const isAdminPage = window.location.pathname === "/admin" || window.location.pathname === "/admin/";
   const [lang, setLang] = useState("ar");
-  const [page, setPageState] = useState(routeFromHash);
+  const [page, setPageState] = useState(routeFromLocation);
   const copy = COPY[lang];
   const rtl = lang === "ar";
   const setPage = (nextPage) => {
     setPageState(nextPage);
-    const hash = hashForPage(nextPage);
-    const nextUrl = window.location.pathname + window.location.search + hash;
+    const nextUrl = pathForPage(nextPage);
     if (window.location.pathname + window.location.search + window.location.hash !== nextUrl) window.history.pushState(null, "", nextUrl);
   };
   useEffect(() => {
@@ -478,9 +508,20 @@ export default function App() {
     const routeLabel = page.startsWith("article:") ? (rtl ? "خبر" : "Article") :
       page.startsWith("category:") ? (rtl ? "القسم" : "Rubrique") : (copy[page] || copy.home);
     document.title = routeLabel + " | " + (rtl ? "التوفيق ميديا" : "Tawfiq Media");
+    const description=rtl?"التوفيق ميديا: أخبار موريتانيا والعالم، تقارير وتحقيقات وبرامج بالعربية والفرنسية.":"Tawfiq Media : actualités de Mauritanie et du monde, reportages et émissions en arabe et en français.";
+    setMetaContent('meta[name="description"]',description,"name","description");
+    setMetaContent('meta[property="og:title"]',document.title,"property","og:title");
+    setMetaContent('meta[property="og:description"]',description,"property","og:description");
+    setMetaContent('meta[property="og:type"]',"website","property","og:type");
+    setMetaContent('meta[property="og:url"]',window.location.origin+window.location.pathname,"property","og:url");
+    setCanonicalUrl(window.location.origin+window.location.pathname);
   }, [lang, rtl, page, copy]);
   useEffect(() => {
-    const sync = () => setPageState(routeFromHash());
+    if(window.location.pathname.startsWith("/admin"))return;
+    fetch(API_BASE+"/api/public/analytics/view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({page:pathForPage(page),language:lang}),keepalive:true}).catch(()=>{});
+  },[page,lang]);
+  useEffect(() => {
+    const sync = () => setPageState(routeFromLocation());
     window.addEventListener("popstate", sync);
     window.addEventListener("hashchange", sync);
     return () => { window.removeEventListener("popstate", sync); window.removeEventListener("hashchange", sync); };
@@ -495,5 +536,5 @@ export default function App() {
   else if (page === "about") content = <AboutPage lang={lang} copy={copy} />;
   else if (page === "contact") content = <ContactPage lang={lang} copy={copy} />;
   else content = <HomePage lang={lang} copy={copy} setPage={setPage} />;
-  return <div className={"app-shell " + (rtl ? "is-rtl" : "is-ltr")}><Header lang={lang} setLang={setLang} page={page} setPage={setPage} copy={copy} />{content}<Footer lang={lang} copy={copy} setPage={setPage} /></div>;
+  return <div className={"app-shell " + (rtl ? "is-rtl" : "is-ltr")}><Header lang={lang} setLang={setLang} page={page} setPage={setPage} copy={copy} />{content}<AdSlot lang={lang} placement="footer" /><Footer lang={lang} copy={copy} setPage={setPage} /></div>;
 }
