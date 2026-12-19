@@ -94,7 +94,7 @@ async function getUserRoles(db, userId) {
   return (result.results || []).map((row) => row.code);
 }
 
-async function authenticateStaff(request, env) {
+async function authenticateRoles(request, env, allowedRoles) {
   let claims;
   try { claims = await verifySession(request, env); }
   catch { return { error: "authentication_unavailable", status: 503 }; }
@@ -104,12 +104,48 @@ async function authenticateStaff(request, env) {
   ).bind(claims.sub).first();
   if (!user || user.status !== "active") return { error: "staff_access_required", status: 403 };
   const roles = await getUserRoles(env.DB, user.id);
-  const editable = ["super_admin", "admin", "chief_editor", "editor", "journalist"];
-  if (!roles.some((role) => editable.includes(role))) {
+  if (!roles.some((role) => allowedRoles.includes(role))) {
     return { error: "editorial_permission_required", status: 403 };
   }
   return { claims, user, roles };
 }
+
+async function authenticateStaff(request, env) {
+  return authenticateRoles(request, env, [
+    "super_admin", "admin", "chief_editor", "editor", "journalist"
+  ]);
+}
+
+function videoProviderFromUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (url.protocol !== "https:") return null;
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "youtube.com" || host === "m.youtube.com" || host === "youtu.be") {
+    const id = host === "youtu.be"
+      ? url.pathname.split("/").filter(Boolean)[0]
+      : (url.searchParams.get("v") || url.pathname.split("/").filter(Boolean).pop());
+    return { provider: "youtube", externalId: id || null };
+  }
+  if (host === "facebook.com" || host === "m.facebook.com" || host === "fb.watch") {
+    return { provider: "facebook", externalId: url.pathname.split("/").filter(Boolean).pop() || null };
+  }
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    return { provider: "vimeo", externalId: url.pathname.split("/").filter(Boolean).pop() || null };
+  }
+  return null;
+}
+
+function safeFileExtension(contentType) {
+  return ({
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/avif": "avif"
+  })[contentType] || null;
+}
+
 function cleanString(value, maxLength) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
@@ -191,6 +227,288 @@ export default {
       ? decodeURIComponent(adminArticlePath[1])
       : (adminStatusPath ? decodeURIComponent(adminStatusPath[1]) : null);
     const isArticleStatusPath = Boolean(adminStatusPath);
+    const adminVideoPath = url.pathname.match(/^\\/api\\/admin\\/videos\\/([^/]+)$/);
+    const adminMediaPath = url.pathname.match(/^\\/api\\/admin\\/media\\/([^/]+)$/);
+    const adminTeamUserPath = url.pathname.match(/^\\/api\\/admin\\/team\\/users\\/([^/]+)$/);
+    const adminTeamRolesPath = url.pathname.match(/^\\/api\\/admin\\/team\\/users\\/([^/]+)\\/roles$/);
+    const publicMediaPath = url.pathname.match(/^\\/api\\/media\\/([^/]+)$/);
+
+    if (publicMediaPath && request.method === "GET") {
+      const media = await env.DB.prepare(
+        "SELECT object_key, content_type FROM media WHERE id = ? LIMIT 1"
+      ).bind(decodeURIComponent(publicMediaPath[1])).first();
+      if (!media) return json({ error: "media_not_found" }, 404, corsOrigin);
+      const object = await env.MEDIA_BUCKET.get(media.object_key);
+      if (!object) return json({ error: "media_file_not_found" }, 404, corsOrigin);
+      const headers = new Headers({
+        "Content-Type": media.content_type,
+        "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": "inline"
+      });
+      if (object.httpEtag) headers.set("ETag", object.httpEtag);
+      return new Response(object.body, { status: 200, headers });
+    }
+
+    if (url.pathname === "/api/admin/media" && request.method === "GET") {
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "media_manager"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const result = await env.DB.prepare(
+        "SELECT id, original_name, content_type, size_bytes, alt_ar, alt_fr, uploaded_by, created_at FROM media ORDER BY created_at DESC LIMIT 200"
+      ).all();
+      return json({
+        media: (result.results || []).map((item) => ({ ...item, url: "/api/media/" + item.id }))
+      }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/admin/media" && request.method === "POST") {
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "media_manager"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const form = await request.formData().catch(() => null);
+      const file = form && form.get("file");
+      if (!file || typeof file.arrayBuffer !== "function") {
+        return json({ error: "media_file_required" }, 400, corsOrigin);
+      }
+      const extension = safeFileExtension(file.type);
+      if (!extension) return json({ error: "unsupported_media_type" }, 415, corsOrigin);
+      if (file.size <= 0 || file.size > 12 * 1024 * 1024) {
+        return json({ error: "media_file_too_large" }, 413, corsOrigin);
+      }
+      const id = crypto.randomUUID();
+      const objectKey = "editorial/" + id + "." + extension;
+      const originalName = cleanString(file.name || ("image." + extension), 180);
+      const altAr = cleanString(form.get("altAr"), 240) || null;
+      const altFr = cleanString(form.get("altFr"), 240) || null;
+      try {
+        await env.MEDIA_BUCKET.put(objectKey, await file.arrayBuffer(), {
+          httpMetadata: { contentType: file.type }
+        });
+        await env.DB.batch([
+          env.DB.prepare(
+            "INSERT INTO media (id, object_key, original_name, content_type, size_bytes, alt_ar, alt_fr, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(id, objectKey, originalName, file.type, file.size, altAr, altFr, staff.user.id),
+          env.DB.prepare(
+            "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'media_uploaded', 'media', ?, ?)"
+          ).bind(staff.user.id, id, JSON.stringify({ originalName, sizeBytes: file.size }))
+        ]);
+      } catch {
+        await env.MEDIA_BUCKET.delete(objectKey).catch(() => {});
+        return json({ error: "media_upload_failed" }, 500, corsOrigin);
+      }
+      return json({
+        ok: true,
+        media: { id, original_name: originalName, content_type: file.type, size_bytes: file.size, alt_ar: altAr, alt_fr: altFr, url: "/api/media/" + id }
+      }, 201, corsOrigin);
+    }
+
+    if (adminMediaPath && request.method === "DELETE") {
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "media_manager"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const id = decodeURIComponent(adminMediaPath[1]);
+      const media = await env.DB.prepare("SELECT id, object_key, original_name FROM media WHERE id = ? LIMIT 1").bind(id).first();
+      if (!media) return json({ error: "media_not_found" }, 404, corsOrigin);
+      const usage = await env.DB.prepare(
+        "SELECT (SELECT COUNT(*) FROM articles WHERE cover_media_id = ?) AS article_usage, (SELECT COUNT(*) FROM authors WHERE avatar_media_id = ?) AS author_usage"
+      ).bind(id, id).first();
+      if ((usage?.article_usage || 0) > 0 || (usage?.author_usage || 0) > 0) {
+        return json({ error: "media_in_use" }, 409, corsOrigin);
+      }
+      try {
+        await env.MEDIA_BUCKET.delete(media.object_key);
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM media WHERE id = ?").bind(id),
+          env.DB.prepare(
+            "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'media_deleted', 'media', ?, ?)"
+          ).bind(staff.user.id, id, JSON.stringify({ originalName: media.original_name }))
+        ]);
+      } catch {
+        return json({ error: "media_delete_failed" }, 500, corsOrigin);
+      }
+      return json({ ok: true, id }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/admin/videos" && request.method === "GET") {
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor", "editor", "journalist"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const [videos, articles] = await Promise.all([
+        env.DB.prepare(
+          "SELECT v.id, v.article_id, v.provider, v.external_url, v.external_id, v.title, v.sort_order, v.created_at, COALESCE(ar.title, fr.title, a.slug) AS article_title, a.slug AS article_slug " +
+          "FROM videos v JOIN articles a ON a.id = v.article_id " +
+          "LEFT JOIN article_translations ar ON ar.article_id = a.id AND ar.language = 'ar' " +
+          "LEFT JOIN article_translations fr ON fr.article_id = a.id AND fr.language = 'fr' " +
+          "ORDER BY v.sort_order, v.created_at DESC LIMIT 200"
+        ).all(),
+        env.DB.prepare(
+          "SELECT a.id, a.slug, a.status, COALESCE(ar.title, fr.title, a.slug) AS title " +
+          "FROM articles a LEFT JOIN article_translations ar ON ar.article_id = a.id AND ar.language='ar' " +
+          "LEFT JOIN article_translations fr ON fr.article_id = a.id AND fr.language='fr' " +
+          "ORDER BY a.created_at DESC LIMIT 200"
+        ).all()
+      ]);
+      return json({ videos: videos.results || [], articles: articles.results || [] }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/admin/videos" && request.method === "POST") {
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor", "editor", "journalist"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const articleId = cleanString(payload?.articleId, 80);
+      const externalUrl = cleanString(payload?.externalUrl, 1000);
+      const title = cleanString(payload?.title, 240) || null;
+      const article = await env.DB.prepare("SELECT id FROM articles WHERE id = ? LIMIT 1").bind(articleId).first();
+      if (!article) return json({ error: "video_article_required" }, 400, corsOrigin);
+      const parsed = videoProviderFromUrl(externalUrl);
+      if (!parsed) return json({ error: "invalid_video_url" }, 400, corsOrigin);
+      const id = crypto.randomUUID();
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO videos (id, article_id, provider, external_url, external_id, title) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(id, articleId, parsed.provider, externalUrl, parsed.externalId, title),
+        env.DB.prepare(
+          "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'video_created', 'video', ?, ?)"
+        ).bind(staff.user.id, id, JSON.stringify({ articleId, provider: parsed.provider }))
+      ]);
+      return json({ ok: true, id, provider: parsed.provider }, 201, corsOrigin);
+    }
+
+    if (adminVideoPath && request.method === "PATCH") {
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor", "editor", "journalist"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const id = decodeURIComponent(adminVideoPath[1]);
+      const current = await env.DB.prepare("SELECT id FROM videos WHERE id = ? LIMIT 1").bind(id).first();
+      if (!current) return json({ error: "video_not_found" }, 404, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const articleId = cleanString(payload?.articleId, 80);
+      const externalUrl = cleanString(payload?.externalUrl, 1000);
+      const title = cleanString(payload?.title, 240) || null;
+      const article = await env.DB.prepare("SELECT id FROM articles WHERE id = ? LIMIT 1").bind(articleId).first();
+      if (!article) return json({ error: "video_article_required" }, 400, corsOrigin);
+      const parsed = videoProviderFromUrl(externalUrl);
+      if (!parsed) return json({ error: "invalid_video_url" }, 400, corsOrigin);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE videos SET article_id=?, provider=?, external_url=?, external_id=?, title=? WHERE id=?")
+          .bind(articleId, parsed.provider, externalUrl, parsed.externalId, title, id),
+        env.DB.prepare(
+          "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'video_updated', 'video', ?, ?)"
+        ).bind(staff.user.id, id, JSON.stringify({ articleId, provider: parsed.provider }))
+      ]);
+      return json({ ok: true, id, provider: parsed.provider }, 200, corsOrigin);
+    }
+
+    if (adminVideoPath && request.method === "DELETE") {
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const id = decodeURIComponent(adminVideoPath[1]);
+      const current = await env.DB.prepare("SELECT id, title FROM videos WHERE id = ? LIMIT 1").bind(id).first();
+      if (!current) return json({ error: "video_not_found" }, 404, corsOrigin);
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM videos WHERE id = ?").bind(id),
+        env.DB.prepare(
+          "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'video_deleted', 'video', ?, ?)"
+        ).bind(staff.user.id, id, JSON.stringify({ title: current.title }))
+      ]);
+      return json({ ok: true, id }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/admin/team" && request.method === "GET") {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const [users, roles] = await Promise.all([
+        env.DB.prepare(
+          "SELECT u.id, u.email, u.display_name, u.status, u.created_at, GROUP_CONCAT(r.code, ',') AS role_codes " +
+          "FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id " +
+          "GROUP BY u.id ORDER BY u.created_at DESC"
+        ).all(),
+        env.DB.prepare("SELECT code, name FROM roles ORDER BY id").all()
+      ]);
+      return json({ users: users.results || [], roles: roles.results || [] }, 200, corsOrigin);
+    }
+
+    if (adminTeamUserPath && request.method === "PATCH") {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const id = decodeURIComponent(adminTeamUserPath[1]);
+      if (id === staff.user.id) return json({ error: "cannot_change_own_status" }, 403, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const status = payload?.status;
+      if (!["active", "suspended"].includes(status)) return json({ error: "invalid_user_status" }, 400, corsOrigin);
+      const member = await env.DB.prepare("SELECT id FROM users WHERE id = ? LIMIT 1").bind(id).first();
+      if (!member) return json({ error: "team_member_not_found" }, 404, corsOrigin);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE users SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(status, id),
+        env.DB.prepare(
+          "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'team_member_status_changed', 'user', ?, ?)"
+        ).bind(staff.user.id, id, JSON.stringify({ status }))
+      ]);
+      return json({ ok: true, id, status }, 200, corsOrigin);
+    }
+
+    if (adminTeamRolesPath && request.method === "POST") {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const id = decodeURIComponent(adminTeamRolesPath[1]);
+      const payload = await request.json().catch(() => null);
+      const roleCode = cleanString(payload?.roleCode, 40);
+      const enabled = payload?.enabled === true;
+      if (!roleCode) return json({ error: "invalid_role" }, 400, corsOrigin);
+      if (id === staff.user.id && roleCode === "super_admin" && !enabled) {
+        return json({ error: "cannot_remove_own_super_admin" }, 403, corsOrigin);
+      }
+      const role = await env.DB.prepare("SELECT id FROM roles WHERE code = ? LIMIT 1").bind(roleCode).first();
+      const member = await env.DB.prepare("SELECT id FROM users WHERE id = ? LIMIT 1").bind(id).first();
+      if (!role || !member) return json({ error: "invalid_role_or_user" }, 404, corsOrigin);
+      if (!enabled && roleCode === "super_admin") {
+        const count = await env.DB.prepare(
+          "SELECT COUNT(*) AS total FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.status='active' AND r.code='super_admin'"
+        ).first();
+        if ((count?.total || 0) <= 1) return json({ error: "last_super_admin" }, 409, corsOrigin);
+      }
+      await env.DB.batch([
+        enabled
+          ? env.DB.prepare("INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)").bind(id, role.id)
+          : env.DB.prepare("DELETE FROM user_roles WHERE user_id = ? AND role_id = ?").bind(id, role.id),
+        env.DB.prepare(
+          "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'team_member_role_changed', 'user', ?, ?)"
+        ).bind(staff.user.id, id, JSON.stringify({ roleCode, enabled }))
+      ]);
+      return json({ ok: true, id, roleCode, enabled }, 200, corsOrigin);
+    }
+
+    if (adminArticleId && request.method === "DELETE" && !isArticleStatusPath) {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const id = adminArticleId;
+      const article = await env.DB.prepare(
+        "SELECT id, slug, COALESCE((SELECT title FROM article_translations WHERE article_id=articles.id AND language='ar' LIMIT 1), slug) AS title FROM articles WHERE id=? LIMIT 1"
+      ).bind(id).first();
+      if (!article) return json({ error: "article_not_found" }, 404, corsOrigin);
+      try {
+        await env.DB.batch([
+          env.DB.prepare(
+            "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'article_permanently_deleted', 'article', ?, ?)"
+          ).bind(staff.user.id, id, JSON.stringify({ slug: article.slug, title: article.title })),
+          env.DB.prepare("DELETE FROM articles WHERE id = ?").bind(id)
+        ]);
+      } catch {
+        return json({ error: "article_delete_failed" }, 500, corsOrigin);
+      }
+      return json({ ok: true, id, title: article.title }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/public/videos" && request.method === "GET") {
+      const language = url.searchParams.get("language") === "fr" ? "fr" : "ar";
+      const result = await env.DB.prepare(
+        "SELECT v.id, v.provider, v.external_url, v.external_id, v.title, v.created_at, a.slug AS article_slug, " +
+        "COALESCE(selected.title, fallback.title) AS article_title " +
+        "FROM videos v JOIN articles a ON a.id=v.article_id AND a.status='published' " +
+        "LEFT JOIN article_translations selected ON selected.article_id=a.id AND selected.language=? " +
+        "LEFT JOIN article_translations fallback ON fallback.article_id=a.id AND fallback.language='ar' " +
+        "ORDER BY v.sort_order, v.created_at DESC LIMIT 50"
+      ).bind(language).all();
+      return json({ videos: result.results || [] }, 200, corsOrigin);
+    }
+
+
 
 
     const publicArticlePath = url.pathname.match(/^\/api\/public\/articles(?:\/([^/]+))?$/);
