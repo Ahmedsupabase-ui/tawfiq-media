@@ -67,11 +67,16 @@ function useArticles(lang, category, limit = 30) {
 function ArticleCard({ article, lang, onOpen, compact = false }) {
   const category = lang === "fr" ? article.category_fr : article.category_ar;
   return (
-    <button className={"article-card" + (compact ? " article-card--compact" : "")} onClick={() => onOpen(article.slug)}>
+    <button
+      type="button"
+      className={"article-card" + (compact ? " article-card--compact" : "")}
+      onClick={() => onOpen(article.slug)}
+      aria-label={(lang === "ar" ? "اقرأ الخبر: " : "Lire l’article : ") + article.title}
+    >
       {article.cover_image_url ? (
-        <img className="article-card-image" src={article.cover_image_url} alt={article.title || ""} loading="lazy" />
+        <img className="article-card-image" src={article.cover_image_url} alt="" loading="lazy" decoding="async" />
       ) : (
-        <span className="article-card-placeholder"><Newspaper size={28} /></span>
+        <span className="article-card-placeholder" aria-hidden="true"><Newspaper size={28} /></span>
       )}
       <span className="article-card-content">
         <span className="article-card-meta">
@@ -84,6 +89,22 @@ function ArticleCard({ article, lang, onOpen, compact = false }) {
         <span className="article-read-more">{lang === "ar" ? "اقرأ التفاصيل" : "Lire la suite"} <ArrowLeft size={15} /></span>
       </span>
     </button>
+  );
+}
+
+function BreakingTicker({ articles, lang, onOpen }) {
+  if (!articles.length) return null;
+  return (
+    <section className="breaking-ticker container" aria-label={lang === "ar" ? "الأخبار العاجلة" : "Actualités urgentes"}>
+      <span className="breaking-ticker-label"><span className="breaking-ticker-dot" />{lang === "ar" ? "عاجل" : "URGENT"}</span>
+      <div className="breaking-ticker-items">
+        {articles.slice(0, 3).map((article) => (
+          <button type="button" key={article.id} onClick={() => onOpen("article:" + article.slug)}>
+            <span>{article.title}</span><ArrowLeft size={14} />
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -249,10 +270,13 @@ function PageIntro({ eyebrow, title, description, icon: Icon }) {
 function HomePage({ lang, copy, setPage }) {
   const rtl = lang === "ar";
   const Arrow = rtl ? ArrowLeft : ArrowRight;
-  const { articles, status } = useArticles(lang, null, 6);
+  const { articles, status } = useArticles(lang, null, 12);
   const featuredArticle = articles[0] || null;
+  const breakingArticles = articles.filter((article) => article.is_breaking);
+  const latestArticles = featuredArticle ? articles.slice(1, 4) : articles.slice(0, 3);
   return (
     <>
+      <BreakingTicker articles={breakingArticles} lang={lang} onOpen={setPage} />
       <section className="hero container">
         <div className="hero-copy">
           <div className="hero-kicker"><span className="kicker-line" />{copy.heroEyebrow}</div>
@@ -276,7 +300,7 @@ function HomePage({ lang, copy, setPage }) {
               aria-label={(rtl ? "اقرأ الخبر: " : "Lire l’article : ") + featuredArticle.title}
             >
               {featuredArticle.cover_image_url ? (
-                <img className="hero-feature-image" src={featuredArticle.cover_image_url} alt="" loading="lazy" />
+                <img className="hero-feature-image" src={featuredArticle.cover_image_url} alt="" loading="eager" fetchPriority="high" decoding="async" />
               ) : (
                 <span className="hero-feature-placeholder"><BrandMark compact /></span>
               )}
@@ -297,9 +321,16 @@ function HomePage({ lang, copy, setPage }) {
           ) : (
             <>
               <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" /><div className="hero-glow" />
-              <div className="hero-emblem"><BrandMark compact /></div>
-              <span className="art-label art-label-top">{rtl ? "خبر" : "INFO"}</span>
-              <span className="art-label art-label-bottom">{rtl ? "صورة" : "IMAGE"}</span>
+              <div className="hero-brand-panel">
+                <BrandMark compact />
+                <div className="hero-brand-copy">
+                  <span>{rtl ? "من موريتانيا إلى العالم" : "DE LA MAURITANIE AU MONDE"}</span>
+                  <strong>{rtl ? "أخبار، تقارير، وتغطيات موثوقة." : "Actualités, reportages et couverture."}</strong>
+                </div>
+                <button type="button" className="hero-brand-action" onClick={() => setPage("news")}>
+                  {copy.exploreNews} <Arrow size={16} />
+                </button>
+              </div>
             </>
           )}
         </div>
@@ -323,9 +354,15 @@ function HomePage({ lang, copy, setPage }) {
           <SectionHeading eyebrow={rtl ? "من غرفة الأخبار" : "LA RÉDACTION"} title={copy.latest} description={copy.latestText} action={copy.allNews} onAction={() => setPage("news")} lang={lang} />
           {status === "loading" && <div className="feed-status">{rtl ? "جارٍ تحميل آخر الأخبار…" : "Chargement des dernières actualités…"}</div>}
           {status === "error" && <EmptyState lang={lang} title={rtl ? "تعذر تحميل الأخبار" : "Impossible de charger les actualités"} icon={AlertCircle} />}
-          {status === "ready" && (articles.length ? (
-            <div className="article-grid">{articles.slice(0, 3).map((article) => <ArticleCard key={article.id} article={article} lang={lang} onOpen={(slug) => setPage("article:" + slug)} />)}</div>
-          ) : <EmptyState lang={lang} />)}
+          {status === "ready" && (latestArticles.length ? (
+            <div className="article-grid">{latestArticles.map((article) => <ArticleCard key={article.id} article={article} lang={lang} onOpen={(slug) => setPage("article:" + slug)} />)}</div>
+          ) : (
+            <EmptyState
+              lang={lang}
+              title={rtl ? "لا توجد أخبار إضافية حاليًا" : "Pas encore d’autres actualités"}
+              description={rtl ? "تابع الأقسام التحريرية لاكتشاف المواد الجديدة فور نشرها." : "Parcourez nos rubriques pour retrouver les nouvelles publications dès leur mise en ligne."}
+            />
+          ))}
         </div>
       </section>
       <AdSlot lang={lang} placement="home_mid" />
@@ -370,6 +407,16 @@ function CategoryPage({ lang, copy, slug, setPage }) {
 function ArticlePage({ lang, slug, setPage }) {
   const [article, setArticle] = useState(null);
   const [status, setStatus] = useState("loading");
+  const [copied, setCopied] = useState(false);
+  const { articles: relatedArticles } = useArticles(lang, null, 8);
+  const copyArticleLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
   useEffect(() => {
     let active = true;
     setStatus("loading");
@@ -408,11 +455,11 @@ function ArticlePage({ lang, slug, setPage }) {
         <h1>{article.title}</h1>
         {article.excerpt && <p className="article-lead">{article.excerpt}</p>}
         <div className="article-share-actions">
-          <a href={"https://www.facebook.com/sharer/sharer.php?u="+encodeURIComponent(window.location.href)} target="_blank" rel="noreferrer"><Facebook size={15}/> {lang==="ar"?"مشاركة":"Partager"}</a>
-          <a href={"https://wa.me/?text="+encodeURIComponent(article.title+" "+window.location.href)} target="_blank" rel="noreferrer"><MessageCircle size={15}/> WhatsApp</a>
-          <button type="button" onClick={()=>navigator.clipboard?.writeText(window.location.href)}><Copy size={15}/> {lang==="ar"?"نسخ الرابط":"Copier le lien"}</button>
+          <a aria-label={lang === "ar" ? "مشاركة الخبر على فيسبوك" : "Partager sur Facebook"} href={"https://www.facebook.com/sharer/sharer.php?u="+encodeURIComponent(window.location.href)} target="_blank" rel="noreferrer"><Facebook size={15}/> {lang==="ar"?"مشاركة":"Partager"}</a>
+          <a aria-label={lang === "ar" ? "مشاركة الخبر عبر واتساب" : "Partager sur WhatsApp"} href={"https://wa.me/?text="+encodeURIComponent(article.title+" "+window.location.href)} target="_blank" rel="noreferrer"><MessageCircle size={15}/> WhatsApp</a>
+          <button type="button" onClick={copyArticleLink}><Copy size={15}/> {copied ? (lang === "ar" ? "تم نسخ الرابط" : "Lien copié") : (lang==="ar"?"نسخ الرابط":"Copier le lien")}</button>
         </div>
-        {article.cover_image_url && <img className="article-cover" src={article.cover_image_url} alt={article.title} />}
+        {article.cover_image_url && <img className="article-cover" src={article.cover_image_url} alt={article.title} loading="eager" decoding="async" />}
         {article.content_language && article.content_language !== lang && <p className="language-fallback-note">{lang === "ar" ? "هذه المادة متاحة حاليًا باللغة الفرنسية فقط." : "Cet article est actuellement disponible en arabe uniquement."}</p>}
         <div className="article-body">{bodyParagraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>
         {Array.isArray(article.videos) && article.videos.length > 0 && (
@@ -422,6 +469,20 @@ function ArticlePage({ lang, slug, setPage }) {
           </section>
         )}
       </article>
+      {relatedArticles.filter((item) => item.slug !== slug).length > 0 && (
+        <section className="article-related">
+          <SectionHeading
+            eyebrow={lang === "ar" ? "اقرأ أيضًا" : "À LIRE AUSSI"}
+            title={lang === "ar" ? "مواد ذات صلة" : "À découvrir"}
+            lang={lang}
+          />
+          <div className="article-grid">
+            {relatedArticles.filter((item) => item.slug !== slug).slice(0, 3).map((item) => (
+              <ArticleCard key={item.id} article={item} lang={lang} onOpen={(nextSlug) => setPage("article:" + nextSlug)} />
+            ))}
+          </div>
+        </section>
+      )}
       <AdSlot lang={lang} placement="article_bottom" />
     </main>
   );
@@ -542,18 +603,48 @@ function Header({ lang, setLang, page, setPage, copy }) {
         <div className="masthead-center"><span>{rtl ? "منصة إعلامية" : "MÉDIA & INFORMATION"}</span><span className="masthead-rule" /><span>{rtl ? "الأخبار · التقارير · البرامج" : "ACTUALITÉS · REPORTAGES · ÉMISSIONS"}</span></div>
         <button className="search-button" onClick={() => setSearchOpen(!searchOpen)} aria-label={rtl ? "بحث" : "Recherche"} aria-expanded={searchOpen} aria-controls="site-search">{searchOpen ? <X /> : <Search />}</button>
       </div>
-      {searchOpen && <div className="search-panel" id="site-search"><div className="container search-panel-inner">
-        <Search size={18} />
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={rtl ? "ابحث في الأخبار والتقارير…" : "Rechercher dans les actualités…"} aria-label={rtl ? "عبارة البحث" : "Recherche"} autoFocus />
-        {searchLoading && <span className="search-loading">{rtl ? "جارٍ التحميل…" : "Chargement…"}</span>}
-        {query.trim() && <div className="search-results">
-          {matching.map((article) => <button key={article.id} onClick={() => navigate("article:" + article.slug)}><strong>{article.title}</strong><span>{article.excerpt}</span></button>)}
-          {!searchLoading && !matching.length && <p>{rtl ? "لا توجد نتائج مطابقة." : "Aucun résultat."}</p>}
-        </div>}
-      </div></div>}
+      {searchOpen && (
+        <div className="search-panel" id="site-search">
+          <div className="container search-panel-inner" role="search">
+            <Search size={19} aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={rtl ? "ابحث في الأخبار والتقارير…" : "Rechercher dans les actualités…"}
+              aria-label={rtl ? "ابحث في الأخبار والتقارير" : "Rechercher dans les actualités"}
+              autoComplete="off"
+              autoFocus
+            />
+            {query && <button type="button" className="search-clear" onClick={() => setQuery("")} aria-label={rtl ? "مسح البحث" : "Effacer la recherche"}><X size={17} /></button>}
+            {searchLoading && <span className="search-loading" role="status">{rtl ? "جارٍ التحميل…" : "Chargement…"}</span>}
+            {query.trim() ? (
+              <div className="search-results" role="listbox" aria-label={rtl ? "نتائج البحث" : "Résultats de recherche"}>
+                {matching.map((article) => {
+                  const category = rtl ? article.category_ar : article.category_fr;
+                  return (
+                    <button className="search-result" type="button" key={article.id} onClick={() => navigate("article:" + article.slug)}>
+                      {article.cover_image_url ? <img src={article.cover_image_url} alt="" loading="lazy" /> : <span className="search-result-placeholder"><Newspaper size={19} /></span>}
+                      <span className="search-result-copy">
+                        <strong>{article.title}</strong>
+                        <small>{category || (rtl ? "أخبار" : "Actualités")} · {formatDate(article.published_at, lang)}</small>
+                        {article.excerpt && <span>{article.excerpt}</span>}
+                      </span>
+                      <ArrowLeft size={16} aria-hidden="true" />
+                    </button>
+                  );
+                })}
+                {!searchLoading && !matching.length && <p role="status">{rtl ? "لا توجد نتائج مطابقة. جرّب كلمة أخرى." : "Aucun résultat. Essayez un autre terme."}</p>}
+              </div>
+            ) : (
+              <p className="search-hint">{rtl ? "اكتب كلمة أو اسم قسم للعثور على الأخبار." : "Saisissez un mot ou une rubrique pour trouver des actualités."}</p>
+            )}
+          </div>
+        </div>
+      )}
       <nav id="site-navigation" aria-label={rtl ? "القائمة الرئيسية" : "Navigation principale"} className={"nav-wrap" + (menuOpen ? " nav-wrap--open" : "")}>
         <div className="container nav-inner">
-          {NAVIGATION.map((item) => <button key={item.id} className={activeSection === item.id ? "nav-item active" : "nav-item"} onClick={() => navigate(item.id)}>{item[lang]}</button>)}
+          {NAVIGATION.filter((item) => item.id !== "contact").map((item) => <button key={item.id} type="button" aria-current={activeSection === item.id ? "page" : undefined} className={activeSection === item.id ? "nav-item active" : "nav-item"} onClick={() => navigate(item.id)}>{item[lang]}</button>)}
           <button className="nav-contact" onClick={() => navigate("contact")}>{rtl ? "تواصل معنا" : "Nous contacter"} <ArrowUpLeft size={16} /></button>
         </div>
       </nav>
@@ -638,5 +729,13 @@ export default function App() {
   else if (page === "about") content = <AboutPage lang={lang} copy={copy} />;
   else if (page === "contact") content = <ContactPage lang={lang} copy={copy} />;
   else content = <HomePage lang={lang} copy={copy} setPage={setPage} />;
-  return <div className={"app-shell " + (rtl ? "is-rtl" : "is-ltr")}><Header lang={lang} setLang={setLang} page={page} setPage={setPage} copy={copy} />{content}<AdSlot lang={lang} placement="footer" /><Footer lang={lang} copy={copy} setPage={setPage} /></div>;
+  return (
+    <div className={"app-shell " + (rtl ? "is-rtl" : "is-ltr")}>
+      <a className="skip-link" href="#main-content">{rtl ? "انتقل إلى المحتوى" : "Passer au contenu"}</a>
+      <Header lang={lang} setLang={setLang} page={page} setPage={setPage} copy={copy} />
+      <div id="main-content" tabIndex="-1">{content}</div>
+      <AdSlot lang={lang} placement="footer" />
+      <Footer lang={lang} copy={copy} setPage={setPage} />
+    </div>
+  );
 }
