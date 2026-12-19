@@ -349,3 +349,114 @@
   .admin-account-copy { display: none; }
   .admin-module-grid { grid-template-columns: 1fr; }
 }
+
+
+/* Mobile-safe Clerk authentication layout */
+.admin-auth-page,
+.admin-auth-card,
+.admin-clerk-frame,
+.admin-clerk-root,
+.admin-clerk-cardbox,
+.admin-clerk-card,
+.admin-clerk-main,
+.admin-clerk-form {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+.admin-auth-page {
+  width: 100%;
+  overflow-x: hidden;
+  padding: 72px 16px 28px;
+}
+.admin-auth-card {
+  width: min(100%, 440px);
+  padding: clamp(20px, 5vw, 32px);
+  overflow: hidden;
+}
+.admin-clerk-frame {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  overflow: hidden;
+  direction: ltr;
+  text-align: left;
+}
+.admin-clerk-root,
+.admin-clerk-cardbox,
+.admin-clerk-card {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+.admin-clerk-card {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+.admin-clerk-header,
+.admin-clerk-main,
+.admin-clerk-form,
+.admin-clerk-socials,
+.admin-clerk-footer {
+  width: 100%;
+  min-width: 0;
+}
+.admin-clerk-title,
+.admin-clerk-subtitle,
+.admin-clerk-label {
+  text-align: left !important;
+  direction: ltr !important;
+}
+.admin-clerk-input {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  direction: ltr !important;
+  text-align: left !important;
+}
+.admin-clerk-primary,
+.admin-clerk-social-button {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+.admin-clerk-footer {
+  text-align: center !important;
+}
+.admin-account-id {
+  display: block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  line-height: 1.7;
+  font-size: 11px;
+}
+.admin-identity {
+  min-width: 0;
+  max-width: 100%;
+}
+.admin-identity strong,
+.admin-identity code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+@media (max-width: 480px) {
+  .admin-auth-page {
+    align-items: flex-start;
+    padding: 62px 12px 22px;
+  }
+  .admin-auth-card {
+    border-radius: 18px;
+    padding: 20px 16px;
+  }
+  .admin-clerk-frame {
+    margin-inline: 0;
+  }
+}
