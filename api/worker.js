@@ -1227,6 +1227,21 @@ export default {
       return json({ ok: true, id, title: article.title }, 200, corsOrigin);
     }
 
+    if (url.pathname === "/api/public/team" && request.method === "GET") {
+      const result = await env.DB.prepare(
+        "SELECT id, display_name, bio, avatar_media_id FROM authors WHERE is_active = 1 ORDER BY display_name COLLATE NOCASE"
+      ).all();
+      const members = (result.results || []).map((member) => ({
+        id: member.id,
+        display_name: member.display_name,
+        bio: member.bio || "",
+        avatar_url: member.avatar_media_id
+          ? new URL("/api/media/" + encodeURIComponent(member.avatar_media_id), request.url).toString()
+          : null
+      }));
+      return json({ members }, 200, corsOrigin);
+    }
+
     if (url.pathname === "/api/public/videos" && request.method === "GET") {
       const language = url.searchParams.get("language") === "fr" ? "fr" : "ar";
       const result = await env.DB.prepare(
