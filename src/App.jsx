@@ -174,19 +174,7 @@ function HomePage({ lang, copy, setPage }) {
         </div>
       </section>
 
-      <section className="latest-section">
-        <div className="container">
-          <SectionHeading
-            eyebrow={rtl ? "من غرفة الأخبار" : "LA RÉDACTION"}
-            title={copy.latest}
-            description={copy.latestText}
-            action={copy.allNews}
-            onAction={() => setPage("news")}
-            rtl={rtl}
-          />
-          <EmptyState copy={copy} rtl={rtl} />
-        </div>
-      </section>
+      <HomeLatest lang={lang} copy={copy} setPage={setPage} />
 
       <section className="editorial-strip container">
         <div className="editorial-strip-icon"><Radio size={26} /></div>
@@ -354,6 +342,57 @@ function ArticleFeed({ lang, copy, categorySlug = null, title, text, tag, Icon, 
         {copy.backHome} {rtl ? <ArrowRight size={17}/> : <ArrowLeft size={17}/>}
       </button>
     </main>
+  );
+}
+
+
+function HomeLatest({ lang, copy, setPage }) {
+  const rtl = lang === "ar";
+  const [articles, setArticles] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(PUBLIC_API + "/api/public/articles?" + new URLSearchParams({ language: lang, limit: "4" }), { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error("news_fetch_failed")))
+      .then((data) => setArticles(Array.isArray(data.articles) ? data.articles : []))
+      .catch((error) => { if (error.name !== "AbortError") setArticles([]); })
+      .finally(() => setLoading(false));
+    return () => controller.abort();
+  }, [lang]);
+
+  return (
+    <section className="latest-section">
+      <div className="container">
+        <SectionHeading
+          eyebrow={rtl ? "من غرفة الأخبار" : "LA RÉDACTION"}
+          title={copy.latest}
+          description={copy.latestText}
+          action={copy.allNews}
+          onAction={() => setPage("news")}
+          rtl={rtl}
+        />
+        {loading ? (
+          <div className="public-feed-state">{rtl ? "جارٍ تحميل أحدث الأخبار…" : "Chargement des actualités…"}</div>
+        ) : articles.length === 0 ? (
+          <EmptyState copy={copy} rtl={rtl} />
+        ) : (
+          <div className="home-latest-grid">
+            {articles.map((article) => (
+              <button className="home-latest-card" key={article.id} type="button" onClick={() => setPage("news")}>
+                {article.cover_image_url && <img src={article.cover_image_url} alt="" loading="lazy" />}
+                <span className="home-latest-meta">
+                  <span>{rtl ? article.category_ar : article.category_fr}</span>
+                  {Number(article.video_count) > 0 && <span className="public-video-badge"><Play size={11} /> {rtl ? "فيديو" : "Vidéo"}</span>}
+                </span>
+                <strong>{article.title}</strong>
+                {article.excerpt && <small>{article.excerpt}</small>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
