@@ -558,7 +558,7 @@ export default {
           id: integration.page_id, name: integration.page_name,
           connectedAt: integration.connected_at, lastSyncAt: integration.last_sync_at
         } : null,
-        callbackUrl: "https://tawfiq-media.net/api/integrations/facebook/webhook",
+        callbackUrl: "https://api.tawfiq-media.net/api/integrations/facebook/webhook",
         verificationToken
       }, 200, corsOrigin);
     }
@@ -598,7 +598,7 @@ export default {
       await env.DB.prepare(
         "INSERT INTO social_oauth_states (state_hash, actor_user_id, expires_at) VALUES (?, ?, datetime('now', '+10 minutes'))"
       ).bind(stateHash, staff.user.id).run();
-      const redirectUri = "https://tawfiq-media.net/api/integrations/facebook/callback";
+      const redirectUri = "https://api.tawfiq-media.net/api/integrations/facebook/callback";
       const oauthUrl = new URL("https://www.facebook.com/v27.0/dialog/oauth");
       oauthUrl.searchParams.set("client_id", credentials.app_id);
       oauthUrl.searchParams.set("redirect_uri", redirectUri);
@@ -638,7 +638,7 @@ export default {
         ).first();
         if (!integration?.app_id || !integration.app_secret_cipher) throw new Error("facebook_app_not_configured");
         const appSecret = await decryptFacebookCredential(env, integration.app_secret_cipher, integration.app_secret_iv);
-        const redirectUri = "https://tawfiq-media.net/api/integrations/facebook/callback";
+        const redirectUri = "https://api.tawfiq-media.net/api/integrations/facebook/callback";
         const shortToken = await facebookGraph(env, "oauth/access_token", {
           client_id: integration.app_id, client_secret: appSecret,
           redirect_uri: redirectUri, code
@@ -936,6 +936,7 @@ export default {
     const adminMediaPath = url.pathname.match(/^\/api\/admin\/media\/([^/]+)$/);
     const adminTeamUserPath = url.pathname.match(/^\/api\/admin\/team\/users\/([^/]+)$/);
     const adminTeamRolesPath = url.pathname.match(/^\/api\/admin\/team\/users\/([^/]+)\/roles$/);
+    const adminAuthorPath = url.pathname.match(/^\/api\/admin\/authors\/([^/]+)$/);
     const publicMediaPath = url.pathname.match(/^\/api\/media\/([^/]+)$/);
 
     if (publicMediaPath && request.method === "GET") {
@@ -979,7 +980,7 @@ export default {
     }
 
     if (url.pathname === "/api/admin/media" && request.method === "GET") {
-      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "media_manager"]);
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "media_manager", "chief_editor"]);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const result = await env.DB.prepare(
         "SELECT id, original_name, content_type, size_bytes, alt_ar, alt_fr, uploaded_by, created_at FROM media ORDER BY created_at DESC LIMIT 200"
@@ -1140,6 +1141,120 @@ export default {
         ).bind(staff.user.id, id, JSON.stringify({ title: current.title }))
       ]);
       return json({ ok: true, id }, 200, corsOrigin);
+    }
+
+
+    if (url.pathname === "/api/admin/authors" && request.method === "GET") {
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const result = await env.DB.prepare(
+        "SELECT id, display_name, position_ar, position_fr, bio, avatar_media_id, is_active, sort_order, created_at FROM authors ORDER BY sort_order, created_at, display_name COLLATE NOCASE"
+      ).all();
+      return json({ authors: result.results || [] }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/admin/authors" && request.method === "POST") {
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const displayName = cleanString(payload?.displayName, 180);
+      const positionAr = cleanString(payload?.positionAr, 180);
+      const positionFr = cleanString(payload?.positionFr, 180);
+      const bio = cleanString(payload?.bio, 1000);
+      const avatarMediaId = cleanString(payload?.avatarMediaId, 80) || null;
+      const sortOrderRaw = Number.parseInt(payload?.sortOrder ?? "1000", 10);
+      const sortOrder = Number.isFinite(sortOrderRaw) ? Math.min(Math.max(sortOrderRaw, 0), 9999) : 1000;
+      const isActive = payload?.isActive === false ? 0 : 1;
+      if (!displayName) return json({ error: "author_name_required" }, 400, corsOrigin);
+      if (avatarMediaId) {
+        const media = await env.DB.prepare("SELECT id FROM media WHERE id = ? LIMIT 1").bind(avatarMediaId).first();
+        if (!media) return json({ error: "author_avatar_not_found" }, 400, corsOrigin);
+      }
+      const id = crypto.randomUUID();
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO authors (id, display_name, position_ar, position_fr, bio, avatar_media_id, is_active, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(id, displayName, positionAr || null, positionFr || null, bio || null, avatarMediaId, isActive, sortOrder),
+          env.DB.prepare("INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'author_created', 'author', ?, ?)")
+            .bind(staff.user.id, id, JSON.stringify({ displayName, isActive, sortOrder }))
+        ]);
+      } catch {
+        return json({ error: "author_create_failed" }, 500, corsOrigin);
+      }
+      return json({ ok: true, id }, 201, corsOrigin);
+    }
+
+    if (adminAuthorPath && request.method === "PATCH") {
+      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const id = decodeURIComponent(adminAuthorPath[1]);
+      const current = await env.DB.prepare("SELECT id FROM authors WHERE id = ? LIMIT 1").bind(id).first();
+      if (!current) return json({ error: "author_not_found" }, 404, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const displayName = cleanString(payload?.displayName, 180);
+      const positionAr = cleanString(payload?.positionAr, 180);
+      const positionFr = cleanString(payload?.positionFr, 180);
+      const bio = cleanString(payload?.bio, 1000);
+      const avatarMediaId = cleanString(payload?.avatarMediaId, 80) || null;
+      const sortOrderRaw = Number.parseInt(payload?.sortOrder ?? "1000", 10);
+      const sortOrder = Number.isFinite(sortOrderRaw) ? Math.min(Math.max(sortOrderRaw, 0), 9999) : 1000;
+      const isActive = payload?.isActive === false ? 0 : 1;
+      if (!displayName) return json({ error: "author_name_required" }, 400, corsOrigin);
+      if (avatarMediaId) {
+        const media = await env.DB.prepare("SELECT id FROM media WHERE id = ? LIMIT 1").bind(avatarMediaId).first();
+        if (!media) return json({ error: "author_avatar_not_found" }, 400, corsOrigin);
+      }
+      try {
+        await env.DB.batch([
+          env.DB.prepare("UPDATE authors SET display_name=?, position_ar=?, position_fr=?, bio=?, avatar_media_id=?, is_active=?, sort_order=? WHERE id=?")
+            .bind(displayName, positionAr || null, positionFr || null, bio || null, avatarMediaId, isActive, sortOrder, id),
+          env.DB.prepare("INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'author_updated', 'author', ?, ?)")
+            .bind(staff.user.id, id, JSON.stringify({ displayName, isActive, sortOrder }))
+        ]);
+      } catch {
+        return json({ error: "author_update_failed" }, 500, corsOrigin);
+      }
+      return json({ ok: true, id }, 200, corsOrigin);
+    }
+
+
+    if (url.pathname === "/api/admin/team/users" && request.method === "POST") {
+      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const email = cleanString(payload?.email, 254).toLowerCase();
+      const displayName = cleanString(payload?.displayName, 120);
+      const roleCode = cleanString(payload?.roleCode, 40);
+      const temporaryPassword = typeof payload?.temporaryPassword === "string" ? payload.temporaryPassword : "";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !displayName) {
+        return json({ error: "invalid_team_user" }, 400, corsOrigin);
+      }
+      if (!["admin", "chief_editor", "editor", "journalist", "media_manager"].includes(roleCode)) {
+        return json({ error: "invalid_role" }, 400, corsOrigin);
+      }
+      if (!validNewPassword(temporaryPassword)) return json({ error: "password_too_weak" }, 400, corsOrigin);
+      const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ? LIMIT 1").bind(email).first();
+      if (existing) return json({ error: "email_already_registered" }, 409, corsOrigin);
+      const role = await env.DB.prepare("SELECT id FROM roles WHERE code = ? LIMIT 1").bind(roleCode).first();
+      if (!role) return json({ error: "invalid_role" }, 404, corsOrigin);
+      const id = crypto.randomUUID();
+      const salt = randomBase64Url(16);
+      const passwordHash = await derivePassword(temporaryPassword, salt);
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO users (id, email, display_name, status, password_hash, password_salt, must_change_password) VALUES (?, ?, ?, 'active', ?, ?, 1)")
+            .bind(id, email, displayName, passwordHash, salt),
+          env.DB.prepare("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)").bind(id, role.id),
+          env.DB.prepare("INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'team_user_created', 'user', ?, ?)")
+            .bind(staff.user.id, id, JSON.stringify({ email, roleCode }))
+        ]);
+      } catch {
+        return json({ error: "team_user_create_failed" }, 500, corsOrigin);
+      }
+      return json({
+        ok: true,
+        user: { id, email, display_name: displayName, status: "active", roles: [roleCode], mustChangePassword: true }
+      }, 201, corsOrigin);
     }
 
     if (url.pathname === "/api/admin/team" && request.method === "GET") {
@@ -1337,7 +1452,7 @@ export default {
       const id=url.searchParams.get("id");
       if (!id) return json({error:"article_id_required"},400,corsOrigin);
       const article=await env.DB.prepare(
-        "SELECT id,slug,status,category_id,is_breaking,is_featured FROM articles WHERE id=? LIMIT 1"
+        "SELECT id,slug,status,category_id,is_breaking,is_featured,cover_media_id FROM articles WHERE id=? LIMIT 1"
       ).bind(id).first();
       if (!article) return json({error:"article_not_found"},404,corsOrigin);
       const translations=await env.DB.prepare(
@@ -1361,7 +1476,7 @@ export default {
       const status = url.searchParams.get("status");
       const allowed = ["draft", "in_review", "approved", "scheduled", "published", "archived"];
       const where = allowed.includes(status) ? "WHERE a.status = ?" : "";
-      const sql = "SELECT a.id, a.slug, a.status, a.category_id, a.is_breaking, a.is_featured, a.created_at, a.updated_at, a.published_at, " +
+      const sql = "SELECT a.id, a.slug, a.status, a.category_id, a.is_breaking, a.is_featured, a.cover_media_id, a.created_at, a.updated_at, a.published_at, " +
         "c.name_ar AS category_ar, c.name_fr AS category_fr, " +
         "(SELECT title FROM article_translations t WHERE t.article_id=a.id AND t.language='ar' LIMIT 1) AS title_ar, " +
         "(SELECT title FROM article_translations t WHERE t.article_id=a.id AND t.language='fr' LIMIT 1) AS title_fr " +
@@ -1376,7 +1491,7 @@ export default {
       const staff = await authenticateStaff(request, env);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const article = await env.DB.prepare(
-        "SELECT id, slug, status, category_id, is_breaking, is_featured FROM articles WHERE id=? LIMIT 1"
+        "SELECT id, slug, status, category_id, is_breaking, is_featured, cover_media_id FROM articles WHERE id=? LIMIT 1"
       ).bind(adminArticleId).first();
       if (!article) return json({ error: "article_not_found" }, 404, corsOrigin);
       const translations = await env.DB.prepare(
@@ -1407,9 +1522,14 @@ export default {
         const category = await env.DB.prepare("SELECT id FROM categories WHERE id=? AND is_active=1 LIMIT 1").bind(categoryId).first();
         if (!category) return json({ error: "invalid_category" }, 400, corsOrigin);
       }
+      const coverMediaId = cleanString(payload.coverMediaId, 80) || null;
+      if (coverMediaId) {
+        const cover = await env.DB.prepare("SELECT id FROM media WHERE id = ? AND content_type LIKE 'image/%' LIMIT 1").bind(coverMediaId).first();
+        if (!cover) return json({ error: "invalid_cover_media" }, 400, corsOrigin);
+      }
       const statements = [
-        env.DB.prepare("INSERT INTO articles (id,slug,category_id,status,is_breaking,is_featured,created_by,updated_by) VALUES (?,?,?,'draft',?,?,?,?)")
-          .bind(id,slug,categoryId,payload.isBreaking?1:0,payload.isFeatured?1:0,staff.user.id,staff.user.id),
+        env.DB.prepare("INSERT INTO articles (id,slug,category_id,status,is_breaking,is_featured,cover_media_id,created_by,updated_by) VALUES (?,?,?,'draft',?,?,?,?,?)")
+          .bind(id,slug,categoryId,payload.isBreaking?1:0,payload.isFeatured?1:0,coverMediaId,staff.user.id,staff.user.id),
         env.DB.prepare("INSERT INTO article_translations (article_id,language,title,excerpt,body) VALUES (?,'ar',?,?,?)")
           .bind(id,titleAr,excerptAr||null,bodyAr)
       ];
@@ -1429,7 +1549,7 @@ export default {
     if (adminArticleId && request.method === "PATCH" && !isArticleStatusPath) {
       const staff = await authenticateStaff(request, env);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
-      const existing = await env.DB.prepare("SELECT id,slug,category_id FROM articles WHERE id=? LIMIT 1").bind(adminArticleId).first();
+      const existing = await env.DB.prepare("SELECT id,slug,category_id,cover_media_id FROM articles WHERE id=? LIMIT 1").bind(adminArticleId).first();
       if (!existing) return json({ error: "article_not_found" },404,corsOrigin);
       const payload = await request.json().catch(() => null);
       if (!payload || typeof payload !== "object") return json({ error: "invalid_request" },400,corsOrigin);
@@ -1445,9 +1565,14 @@ export default {
         const category=await env.DB.prepare("SELECT id FROM categories WHERE id=? AND is_active=1 LIMIT 1").bind(categoryId).first();
         if (!category) return json({ error:"invalid_category" },400,corsOrigin);
       }
+      const coverMediaId = payload.coverMediaId === undefined ? existing.cover_media_id : (cleanString(payload.coverMediaId, 80) || null);
+      if (coverMediaId) {
+        const cover = await env.DB.prepare("SELECT id FROM media WHERE id = ? AND content_type LIKE 'image/%' LIMIT 1").bind(coverMediaId).first();
+        if (!cover) return json({ error: "invalid_cover_media" }, 400, corsOrigin);
+      }
       const statements=[
-        env.DB.prepare("UPDATE articles SET slug=?,category_id=?,is_breaking=?,is_featured=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(slug,categoryId,payload.isBreaking?1:0,payload.isFeatured?1:0,staff.user.id,adminArticleId),
+        env.DB.prepare("UPDATE articles SET slug=?,category_id=?,is_breaking=?,is_featured=?,cover_media_id=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(slug,categoryId,payload.isBreaking?1:0,payload.isFeatured?1:0,coverMediaId,staff.user.id,adminArticleId),
         env.DB.prepare("INSERT INTO article_translations (article_id,language,title,excerpt,body) VALUES (?,'ar',?,?,?) ON CONFLICT(article_id,language) DO UPDATE SET title=excluded.title,excerpt=excluded.excerpt,body=excluded.body,updated_at=CURRENT_TIMESTAMP")
           .bind(adminArticleId,titleAr,excerptAr||null,bodyAr)
       ];

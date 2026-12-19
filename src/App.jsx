@@ -1,39 +1,148 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft,
-  ArrowRight,
-  ArrowUpLeft,
-  BookOpen,
-  Check,
-  ChevronDown,
-  Clapperboard,
-  Facebook,
-  FileText,
-  Globe2,
-  Menu,
-  MessageCircle,
-  Newspaper,
-  Phone,
-  Play,
-  Radio,
-  Search,
-  Users,
-  UserRound,
-  Send,
-  X,
+  ArrowLeft, ArrowRight, ArrowUpLeft, BookOpen, Check, Clapperboard,
+  Facebook, FileText, Globe2, Menu, MessageCircle, Newspaper, Phone,
+  Play, Radio, Search, Users, UserRound, X, Clock, AlertCircle
 } from "lucide-react";
 import { BRAND, CATEGORIES, COPY, NAVIGATION } from "./data/site.js";
 import AdminPage from "./AdminPage.jsx";
 
+const API_BASE = "https://api.tawfiq-media.net";
+
+async function getApi(path) {
+  const response = await fetch(API_BASE + path, { headers: { Accept: "application/json" } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || "request_failed");
+  return payload;
+}
+
 function BrandMark({ compact = false }) {
   return (
-    <div className={`brand-lockup ${compact ? "brand-lockup--compact" : ""}`}>
-      <img src="https://raw.githubusercontent.com/Ahmedsupabase-ui/tawfiq-media/main/public/tawfiq-logo.webp" alt="التوفيق ميديا | TAWFIQ MEDIA" className="brand-image" />
+    <div className={"brand-lockup" + (compact ? " brand-lockup--compact" : "")}>
+      <img src="/tawfiq-logo.webp" alt="التوفيق ميديا | TAWFIQ MEDIA" className="brand-image" />
     </div>
   );
 }
 
-function SectionHeading({ eyebrow, title, description, action, onAction, rtl }) {
+function formatDate(value, lang) {
+  if (!value) return "";
+  const date = new Date(String(value).replace(" ", "T") + (String(value).endsWith("Z") ? "" : "Z"));
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-MR" : "fr-FR", {
+    year: "numeric", month: "long", day: "numeric"
+  }).format(date);
+}
+
+function EmptyState({ lang, title, description, icon: Icon = Newspaper }) {
+  return (
+    <div className="empty-state">
+      <div className="empty-state-icon"><Icon size={25} strokeWidth={1.6} /></div>
+      <h3>{title || (lang === "ar" ? "لا توجد منشورات حالياً" : "Aucune publication pour le moment")}</h3>
+      <p>{description || (lang === "ar" ? "سيظهر المحتوى هنا فور نشر مواد جديدة." : "Les contenus apparaîtront ici dès leur publication.")}</p>
+    </div>
+  );
+}
+
+function useArticles(lang, category, limit = 30) {
+  const [articles, setArticles] = useState([]);
+  const [status, setStatus] = useState("loading");
+  useEffect(() => {
+    let active = true;
+    setStatus("loading");
+    const params = new URLSearchParams({ language: lang, limit: String(limit) });
+    if (category) params.set("category", category);
+    getApi("/api/public/articles?" + params.toString())
+      .then((data) => {
+        if (!active) return;
+        setArticles(Array.isArray(data.articles) ? data.articles : []);
+        setStatus("ready");
+      })
+      .catch(() => { if (active) setStatus("error"); });
+    return () => { active = false; };
+  }, [lang, category, limit]);
+  return { articles, status };
+}
+
+function ArticleCard({ article, lang, onOpen, compact = false }) {
+  const category = lang === "fr" ? article.category_fr : article.category_ar;
+  return (
+    <button className={"article-card" + (compact ? " article-card--compact" : "")} onClick={() => onOpen(article.slug)}>
+      {article.cover_image_url ? (
+        <img className="article-card-image" src={article.cover_image_url} alt={article.title || ""} loading="lazy" />
+      ) : (
+        <span className="article-card-placeholder"><Newspaper size={28} /></span>
+      )}
+      <span className="article-card-content">
+        <span className="article-card-meta">
+          {category && <span className="article-category">{category}</span>}
+          {article.is_breaking ? <span className="breaking-label">{lang === "ar" ? "عاجل" : "Urgent"}</span> : null}
+          <span className="article-date"><Clock size={13} /> {formatDate(article.published_at, lang)}</span>
+        </span>
+        <strong>{article.title}</strong>
+        {article.excerpt && <span className="article-excerpt">{article.excerpt}</span>}
+        <span className="article-read-more">{lang === "ar" ? "اقرأ التفاصيل" : "Lire la suite"} <ArrowLeft size={15} /></span>
+      </span>
+    </button>
+  );
+}
+
+function ArticleCollection({ lang, category, limit = 30, onOpen, icon: Icon = Newspaper }) {
+  const { articles, status } = useArticles(lang, category, limit);
+  if (status === "loading") return <div className="feed-status">{lang === "ar" ? "جارٍ تحميل المواد الصحفية…" : "Chargement des publications…"}</div>;
+  if (status === "error") return <EmptyState lang={lang} title={lang === "ar" ? "تعذر تحميل المحتوى" : "Impossible de charger le contenu"} description={lang === "ar" ? "تحقق من الاتصال ثم أعد المحاولة." : "Vérifiez votre connexion puis réessayez."} icon={AlertCircle} />;
+  if (!articles.length) return <EmptyState lang={lang} icon={Icon} />;
+  return <div className="article-grid">{articles.map((article) => <ArticleCard key={article.id} article={article} lang={lang} onOpen={onOpen} />)}</div>;
+}
+
+function videoEmbed(video) {
+  if (video.is_local && video.video_url) return { type: "local", src: video.video_url };
+  const id = encodeURIComponent(video.external_id || "");
+  if (video.provider === "youtube" && id) return { type: "iframe", src: "https://www.youtube-nocookie.com/embed/" + id };
+  if (video.provider === "vimeo" && id) return { type: "iframe", src: "https://player.vimeo.com/video/" + id };
+  if (video.provider === "facebook" && video.external_url) {
+    return { type: "iframe", src: "https://www.facebook.com/plugins/video.php?href=" + encodeURIComponent(video.external_url) + "&show_text=false" };
+  }
+  return null;
+}
+
+function VideosPage({ lang, onOpen }) {
+  const [videos, setVideos] = useState([]);
+  const [status, setStatus] = useState("loading");
+  useEffect(() => {
+    let active = true;
+    setStatus("loading");
+    getApi("/api/public/videos?language=" + lang)
+      .then((data) => { if (active) { setVideos(Array.isArray(data.videos) ? data.videos : []); setStatus("ready"); } })
+      .catch(() => { if (active) setStatus("error"); });
+    return () => { active = false; };
+  }, [lang]);
+  if (status === "loading") return <div className="feed-status">{lang === "ar" ? "جارٍ تحميل الفيديوهات…" : "Chargement des vidéos…"}</div>;
+  if (status === "error") return <EmptyState lang={lang} title={lang === "ar" ? "تعذر تحميل الفيديوهات" : "Impossible de charger les vidéos"} icon={AlertCircle} />;
+  if (!videos.length) return <EmptyState lang={lang} icon={Play} />;
+  return (
+    <div className="video-grid">
+      {videos.map((video) => {
+        const embed = videoEmbed(video);
+        return (
+          <article className="video-card" key={video.id}>
+            <div className="video-frame">
+              {embed?.type === "local" ? <video src={embed.src} controls preload="metadata" /> :
+                embed?.type === "iframe" ? <iframe src={embed.src} title={video.title || video.article_title || "Tawfiq Media video"} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" /> :
+                <a href={video.external_url} target="_blank" rel="noreferrer"><Play size={30} /> {lang === "ar" ? "مشاهدة الفيديو" : "Voir la vidéo"}</a>}
+            </div>
+            <div className="video-card-copy">
+              <strong>{video.title || video.article_title}</strong>
+              {video.article_slug && <button onClick={() => onOpen(video.article_slug)}>{lang === "ar" ? "قراءة الخبر المرتبط" : "Lire l’article associé"} <ArrowLeft size={14} /></button>}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function SectionHeading({ eyebrow, title, description, action, onAction, lang }) {
+  const Arrow = lang === "ar" ? ArrowLeft : ArrowRight;
   return (
     <div className="section-heading">
       <div>
@@ -41,97 +150,26 @@ function SectionHeading({ eyebrow, title, description, action, onAction, rtl }) 
         <h2>{title}</h2>
         {description && <p>{description}</p>}
       </div>
-      {action && (
-        <button className="text-link" onClick={onAction}>
-          {action} {rtl ? <ArrowLeft size={17} /> : <ArrowRight size={17} />}
-        </button>
-      )}
+      {action && <button className="text-link" onClick={onAction}>{action} <Arrow size={17} /></button>}
     </div>
   );
 }
 
-function EmptyState({ copy, rtl, icon: Icon = Newspaper }) {
+function PageIntro({ eyebrow, title, description, icon: Icon }) {
   return (
-    <div className="empty-state">
-      <div className="empty-state-icon"><Icon size={25} strokeWidth={1.6} /></div>
-      <h3>{copy.noContent}</h3>
-      <p>{copy.noContentText}</p>
+    <div className="page-intro">
+      {Icon && <div className="page-intro-icon"><Icon size={26} /></div>}
+      <span className="eyebrow">{eyebrow}</span>
+      <h1>{title}</h1>
+      <p>{description}</p>
     </div>
-  );
-}
-
-function Header({ lang, setLang, page, setPage, copy }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const rtl = lang === "ar";
-
-  const navigate = (id) => {
-    setPage(id);
-    setMenuOpen(false);
-    setSearchOpen(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  return (
-    <header className="site-header">
-      <div className="topline">
-        <div className="container topline-inner">
-          <span className="topline-note"><span className="live-dot" /> {copy.editorial}</span>
-          <div className="topline-actions">
-            <a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook size={15} /></a>
-            <a href={`https://wa.me/${BRAND.phoneInternational.replace("+", "")}`} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={15} /></a>
-            <button className="language-button" onClick={() => setLang(rtl ? "fr" : "ar")} aria-label="Change language">
-              <Globe2 size={15} /> {copy.language}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="container masthead">
-        <button className="mobile-menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? copy.close : copy.open}>
-          {menuOpen ? <X /> : <Menu />}
-        </button>
-        <button className="brand-button" onClick={() => navigate("home")} aria-label="Tawfiq Media home">
-          <BrandMark />
-        </button>
-        <div className="masthead-center">
-          <span>{rtl ? "منصة إعلامية" : "MÉDIA & INFORMATION"}</span>
-          <span className="masthead-rule" />
-          <span>{rtl ? "الأخبار · التقارير · البرامج" : "ACTUALITÉS · REPORTAGES · ÉMISSIONS"}</span>
-        </div>
-        <button className="search-button" onClick={() => setSearchOpen(!searchOpen)} aria-label={rtl ? "بحث" : "Recherche"}>
-          {searchOpen ? <X /> : <Search />}
-        </button>
-      </div>
-
-      {searchOpen && (
-        <div className="search-panel">
-          <div className="container search-panel-inner">
-            <Search size={18} />
-            <span>{rtl ? "سيتم تفعيل البحث عند إضافة المحتوى." : "La recherche sera disponible après l’ajout des contenus."}</span>
-          </div>
-        </div>
-      )}
-
-      <nav className={`nav-wrap ${menuOpen ? "nav-wrap--open" : ""}`}>
-        <div className="container nav-inner">
-          {NAVIGATION.map((item) => (
-            <button key={item.id} className={page === item.id ? "nav-item active" : "nav-item"} onClick={() => navigate(item.id)}>
-              {item[lang]}
-            </button>
-          ))}
-          <button className="nav-contact" onClick={() => navigate("contact")}>
-            {rtl ? "تواصل معنا" : "Nous contacter"} <ArrowUpLeft size={16} />
-          </button>
-        </div>
-      </nav>
-    </header>
   );
 }
 
 function HomePage({ lang, copy, setPage }) {
   const rtl = lang === "ar";
   const Arrow = rtl ? ArrowLeft : ArrowRight;
+  const { articles, status } = useArticles(lang, null, 6);
   return (
     <>
       <section className="hero container">
@@ -149,28 +187,19 @@ function HomePage({ lang, copy, setPage }) {
           </div>
         </div>
         <div className="hero-art" aria-label="Tawfiq Media">
-          <div className="hero-orbit orbit-one" />
-          <div className="hero-orbit orbit-two" />
-          <div className="hero-glow" />
-          <div className="hero-emblem">
-            <BrandMark compact />
-            </div>
+          <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" /><div className="hero-glow" />
+          <div className="hero-emblem"><BrandMark compact /></div>
           <span className="art-label art-label-top">{rtl ? "خبر" : "INFO"}</span>
           <span className="art-label art-label-bottom">{rtl ? "صورة" : "IMAGE"}</span>
         </div>
       </section>
 
       <section className="category-section container">
-        <SectionHeading
-          eyebrow={rtl ? "اكتشف المحتوى" : "EXPLORER"}
-          title={copy.categories}
-          description={copy.categoriesText}
-        />
+        <SectionHeading eyebrow={rtl ? "اكتشف المحتوى" : "EXPLORER"} title={copy.categories} description={copy.categoriesText} lang={lang} />
         <div className="category-grid">
           {CATEGORIES.map((item) => (
-            <button key={item.slug} className="category-card" onClick={() => setPage(`category:${item.slug}`)}>
-              <span className="category-number">{item.number}</span>
-              <strong>{item[lang]}</strong>
+            <button key={item.slug} className="category-card" onClick={() => setPage("category:" + item.slug)}>
+              <span className="category-number">{item.number}</span><strong>{item[lang]}</strong>
               <span className="category-arrow"><Arrow size={17} /></span>
             </button>
           ))}
@@ -179,24 +208,18 @@ function HomePage({ lang, copy, setPage }) {
 
       <section className="latest-section">
         <div className="container">
-          <SectionHeading
-            eyebrow={rtl ? "من غرفة الأخبار" : "LA RÉDACTION"}
-            title={copy.latest}
-            description={copy.latestText}
-            action={copy.allNews}
-            onAction={() => setPage("news")}
-            rtl={rtl}
-          />
-          <EmptyState copy={copy} rtl={rtl} />
+          <SectionHeading eyebrow={rtl ? "من غرفة الأخبار" : "LA RÉDACTION"} title={copy.latest} description={copy.latestText} action={copy.allNews} onAction={() => setPage("news")} lang={lang} />
+          {status === "loading" && <div className="feed-status">{rtl ? "جارٍ تحميل آخر الأخبار…" : "Chargement des dernières actualités…"}</div>}
+          {status === "error" && <EmptyState lang={lang} title={rtl ? "تعذر تحميل الأخبار" : "Impossible de charger les actualités"} icon={AlertCircle} />}
+          {status === "ready" && (articles.length ? (
+            <div className="article-grid">{articles.slice(0, 3).map((article) => <ArticleCard key={article.id} article={article} lang={lang} onOpen={(slug) => setPage("article:" + slug)} />)}</div>
+          ) : <EmptyState lang={lang} />)}
         </div>
       </section>
 
       <section className="editorial-strip container">
         <div className="editorial-strip-icon"><Radio size={26} /></div>
-        <div>
-          <span className="eyebrow">{rtl ? "التوفيق ميديا" : "TAWFIQ MEDIA"}</span>
-          <h2>{rtl ? "من الخبر إلى الصورة… نضع المعلومة بين يديك." : "De l’information à l’image, au plus près de vous."}</h2>
-        </div>
+        <div><span className="eyebrow">TAWFIQ MEDIA</span><h2>{rtl ? "من الخبر إلى الصورة… نضع المعلومة بين يديك." : "De l’information à l’image, au plus près de vous."}</h2></div>
         <button className="round-arrow" onClick={() => setPage("about")} aria-label={copy.discover}><Arrow size={20} /></button>
       </section>
     </>
@@ -205,237 +228,272 @@ function HomePage({ lang, copy, setPage }) {
 
 function ListingPage({ lang, copy, page, setPage }) {
   const rtl = lang === "ar";
-  const details = {
-    news: { title: copy.news, text: copy.latestText, icon: Newspaper, tag: rtl ? "المستجدات" : "ACTUALITÉS" },
-    reports: { title: copy.reports, text: copy.reportsText, icon: FileText, tag: rtl ? "ملفات صحفية" : "DOSSIERS" },
-    programs: { title: copy.programs, text: copy.programsText, icon: Clapperboard, tag: rtl ? "برامج وحوارات" : "ÉMISSIONS" },
-    videos: { title: copy.videos, text: copy.videosText, icon: Play, tag: rtl ? "مكتبة الفيديو" : "VIDÉOS" },
+  const detail = {
+    news: { title: copy.news, text: copy.latestText, icon: Newspaper, tag: rtl ? "المستجدات" : "ACTUALITÉS", category: null },
+    reports: { title: copy.reports, text: copy.reportsText, icon: FileText, tag: rtl ? "ملفات صحفية" : "DOSSIERS", category: "investigations" },
+    programs: { title: copy.programs, text: copy.programsText, icon: Clapperboard, tag: rtl ? "برامج وحوارات" : "ÉMISSIONS", category: "programs" }
   }[page];
-  const Icon = details.icon;
+  const Icon = detail.icon;
   return (
     <main className="inner-page container">
-      <div className="page-intro">
-        <div className="page-intro-icon"><Icon size={26} /></div>
-        <span className="eyebrow">{details.tag}</span>
-        <h1>{details.title}</h1>
-        <p>{details.text}</p>
-      </div>
-      <EmptyState copy={copy} rtl={rtl} icon={Icon} />
-      <button className="button-quiet back-button" onClick={() => setPage("home")}>
-        {copy.backHome} {rtl ? <ArrowRight size={17} /> : <ArrowLeft size={17} />}
-      </button>
+      <PageIntro eyebrow={detail.tag} title={detail.title} description={detail.text} icon={Icon} />
+      <ArticleCollection lang={lang} category={detail.category} onOpen={(slug) => setPage("article:" + slug)} icon={Icon} />
     </main>
   );
 }
 
 function CategoryPage({ lang, copy, slug, setPage }) {
-  const rtl = lang === "ar";
   const category = CATEGORIES.find((item) => item.slug === slug);
   if (!category) return <ListingPage lang={lang} copy={copy} page="news" setPage={setPage} />;
   return (
     <main className="inner-page container">
-      <div className="page-intro">
-        <span className="eyebrow">{copy.section} · {category.number}</span>
-        <h1>{category[lang]}</h1>
-        <p>{rtl ? "تابع آخر المواد المنشورة في هذا القسم." : "Retrouvez les dernières publications de cette rubrique."}</p>
-      </div>
-      <EmptyState copy={{ ...copy, noContentText: copy.noArticlesYet }} rtl={rtl} />
-      <button className="button-quiet back-button" onClick={() => setPage("home")}>
-        {copy.backHome} {rtl ? <ArrowRight size={17} /> : <ArrowLeft size={17} />}
-      </button>
+      <PageIntro eyebrow={copy.section + " · " + category.number} title={category[lang]} description={lang === "ar" ? "تابع آخر المواد المنشورة في هذا القسم." : "Retrouvez les dernières publications de cette rubrique."} icon={Newspaper} />
+      <ArticleCollection lang={lang} category={slug} onOpen={(articleSlug) => setPage("article:" + articleSlug)} />
     </main>
   );
 }
 
-function TeamPage({ lang, copy }) {
-  const rtl = lang === "ar";
-  const [members, setMembers] = useState([]);
+function ArticlePage({ lang, slug, setPage }) {
+  const [article, setArticle] = useState(null);
   const [status, setStatus] = useState("loading");
-
   useEffect(() => {
     let active = true;
     setStatus("loading");
-    fetch(`https://api.tawfiq-media.net/api/public/team?language=${lang}`, {
-      headers: { Accept: "application/json" }
-    })
-      .then(async (response) => {
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || "team_unavailable");
-        return payload;
-      })
-      .then((payload) => {
-        if (!active) return;
-        setMembers(Array.isArray(payload.members) ? payload.members : []);
-        setStatus("ready");
-      })
-      .catch(() => {
-        if (active) setStatus("error");
-      });
+    getApi("/api/public/articles/" + encodeURIComponent(slug) + "?language=" + lang)
+      .then((data) => { if (active) { setArticle(data.article || null); setStatus(data.article ? "ready" : "error"); } })
+      .catch(() => { if (active) setStatus("error"); });
+    return () => { active = false; };
+  }, [slug, lang]);
+  useEffect(() => {
+    if (article?.title) document.title = article.title + " | TAWFIQ MEDIA";
+  }, [article]);
+  if (status === "loading") return <main className="inner-page container"><div className="feed-status">{lang === "ar" ? "جارٍ تحميل المادة الصحفية…" : "Chargement de l’article…"}</div></main>;
+  if (status === "error" || !article) return <main className="inner-page container"><EmptyState lang={lang} title={lang === "ar" ? "المادة غير متاحة" : "Article indisponible"} description={lang === "ar" ? "قد يكون الرابط غير صحيح أو أن المادة لم تعد منشورة." : "Le lien est invalide ou l’article n’est plus publié."} icon={AlertCircle} /><button className="button-quiet back-button" onClick={() => setPage("news")}>{lang === "ar" ? "العودة إلى الأخبار" : "Retour aux actualités"}</button></main>;
+  const category = lang === "fr" ? article.category_fr : article.category_ar;
+  const bodyParagraphs = String(article.body || "").split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
+  return (
+    <main className="article-page container">
+      <button className="article-back" onClick={() => setPage("news")}><ArrowRight size={16} /> {lang === "ar" ? "العودة إلى الأخبار" : "Retour aux actualités"}</button>
+      <article className="article-detail">
+        <div className="article-detail-meta">
+          {category && <span className="article-category">{category}</span>}
+          {article.is_breaking ? <span className="breaking-label">{lang === "ar" ? "عاجل" : "Urgent"}</span> : null}
+          <span><Clock size={14} /> {formatDate(article.published_at, lang)}</span>
+        </div>
+        <h1>{article.title}</h1>
+        {article.excerpt && <p className="article-lead">{article.excerpt}</p>}
+        {article.cover_image_url && <img className="article-cover" src={article.cover_image_url} alt={article.title} />}
+        {article.content_language && article.content_language !== lang && <p className="language-fallback-note">{lang === "ar" ? "هذه المادة متاحة حاليًا باللغة الفرنسية فقط." : "Cet article est actuellement disponible en arabe uniquement."}</p>}
+        <div className="article-body">{bodyParagraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>
+        {Array.isArray(article.videos) && article.videos.length > 0 && (
+          <section className="article-attached-videos">
+            <h2>{lang === "ar" ? "مواد مرئية مرتبطة" : "Vidéos associées"}</h2>
+            <VideosInline videos={article.videos} lang={lang} />
+          </section>
+        )}
+      </article>
+    </main>
+  );
+}
+
+function VideosInline({ videos, lang }) {
+  return <div className="video-grid">{videos.map((video) => {
+    const embed = videoEmbed(video);
+    return <article className="video-card" key={video.id}>
+      <div className="video-frame">
+        {embed?.type === "local" ? <video src={embed.src} controls preload="metadata" /> :
+          embed?.type === "iframe" ? <iframe src={embed.src} title={video.title || "Tawfiq Media"} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> :
+          <a href={video.external_url} target="_blank" rel="noreferrer"><Play size={28} /></a>}
+      </div>
+      <div className="video-card-copy"><strong>{video.title || (lang === "ar" ? "فيديو" : "Vidéo")}</strong></div>
+    </article>;
+  })}</div>;
+}
+
+function VideosListingPage({ lang, setPage }) {
+  return <main className="inner-page container"><PageIntro eyebrow={lang === "ar" ? "مكتبة الفيديو" : "VIDÉOS"} title={lang === "ar" ? "الفيديوهات" : "Vidéos"} description={lang === "ar" ? "مشاهدة الفيديوهات والتغطيات المرتبطة بمواد التوفيق ميديا المنشورة." : "Retrouvez les vidéos associées aux publications de Tawfiq Media."} icon={Play} /><VideosPage lang={lang} onOpen={(slug) => setPage("article:" + slug)} /></main>;
+}
+
+function TeamPage({ lang, copy }) {
+  const [members, setMembers] = useState([]);
+  const [status, setStatus] = useState("loading");
+  useEffect(() => {
+    let active = true;
+    setStatus("loading");
+    getApi("/api/public/team?language=" + lang)
+      .then((payload) => { if (active) { setMembers(Array.isArray(payload.members) ? payload.members : []); setStatus("ready"); } })
+      .catch(() => { if (active) setStatus("error"); });
     return () => { active = false; };
   }, [lang]);
-
   return (
     <main className="inner-page container">
-      <div className="page-intro">
-        <div className="page-intro-icon"><Users size={26} /></div>
-        <span className="eyebrow">{copy.team}</span>
-        <h1>{copy.teamTitle}</h1>
-        <p>{copy.teamText}</p>
-      </div>
-      {status === "loading" && <div className="team-message">{rtl ? "جارٍ تحميل أعضاء الطاقم…" : "Chargement de l’équipe…"}</div>}
-      {status === "error" && <div className="team-message team-message--error">{copy.teamError}</div>}
-      {status === "ready" && members.length === 0 && (
-        <div className="team-message">
-          <Users size={28} />
-          <strong>{rtl ? "لم تتم إضافة أعضاء الطاقم بعد" : "L’équipe n’a pas encore été renseignée"}</strong>
-          <p>{copy.teamEmpty}</p>
-        </div>
-      )}
-      {status === "ready" && members.length > 0 && (
-        <div className="team-grid">
-          {members.map((member) => (
-            <article className="team-card" key={member.id}>
-              <div className="team-avatar">
-                {member.avatar_url
-                  ? <img src={member.avatar_url} alt={member.display_name} loading="lazy" />
-                  : <UserRound size={34} />}
-              </div>
-              <h2>{member.display_name}</h2>
-              {(member.position || member.bio) && <p className="team-position">{member.position || member.bio}</p>}
-              {member.position && member.bio && <p>{member.bio}</p>}
-            </article>
-          ))}
-        </div>
-      )}
+      <PageIntro eyebrow={copy.team} title={copy.teamTitle} description={copy.teamText} icon={Users} />
+      {status === "loading" && <div className="feed-status">{lang === "ar" ? "جارٍ تحميل أعضاء الطاقم…" : "Chargement de l’équipe…"}</div>}
+      {status === "error" && <EmptyState lang={lang} title={copy.teamError} icon={AlertCircle} />}
+      {status === "ready" && !members.length && <EmptyState lang={lang} title={copy.teamEmpty} icon={Users} />}
+      {status === "ready" && members.length > 0 && <div className="team-grid">{members.map((member) => (
+        <article className="team-card" key={member.id}>
+          <div className="team-avatar">{member.avatar_url ? <img src={member.avatar_url} alt={member.display_name} loading="lazy" /> : <UserRound size={34} />}</div>
+          <h2>{member.display_name}</h2>
+          {member.position && <p className="team-position">{member.position}</p>}
+          {member.bio && <p>{member.bio}</p>}
+        </article>
+      ))}</div>}
     </main>
   );
 }
 
 function AboutPage({ lang, copy }) {
-  const rtl = lang === "ar";
   return (
     <main className="inner-page container">
-      <div className="page-intro">
-        <span className="eyebrow">{copy.aboutEyebrow}</span>
-        <h1>{copy.aboutTitle}</h1>
-        <p>{copy.aboutText}</p>
-      </div>
-      <div className="about-panel">
-        <div className="about-panel-symbol"><BookOpen size={32} /></div>
-        <p>{copy.aboutNote}</p>
-        <div className="about-languages">
-          <span>العربية</span><span>Français</span>
-        </div>
-      </div>
-      <div className="about-categories">
-        {CATEGORIES.slice(0, 4).map((cat) => <span key={cat.slug}>{cat[lang]}</span>)}
-        {CATEGORIES.slice(4).map((cat) => <span key={cat.slug}>{cat[lang]}</span>)}
-      </div>
+      <PageIntro eyebrow={copy.aboutEyebrow} title={copy.aboutTitle} description={copy.aboutText} icon={BookOpen} />
+      <div className="about-panel"><div className="about-panel-symbol"><BookOpen size={32} /></div><p>{copy.aboutNote}</p><div className="about-languages"><span>العربية</span><span>Français</span></div></div>
+      <div className="about-categories">{CATEGORIES.map((cat) => <span key={cat.slug}>{cat[lang]}</span>)}</div>
     </main>
   );
 }
 
 function ContactPage({ lang, copy }) {
-  const rtl = lang === "ar";
   return (
     <main className="inner-page container">
-      <div className="page-intro">
-        <span className="eyebrow">{rtl ? "قنوات التواصل" : "NOS COORDONNÉES"}</span>
-        <h1>{copy.contactHeading}</h1>
-        <p>{copy.contactText}</p>
-      </div>
+      <PageIntro eyebrow={lang === "ar" ? "قنوات التواصل" : "NOS COORDONNÉES"} title={copy.contactHeading} description={copy.contactText} icon={MessageCircle} />
       <div className="contact-grid">
-        <a className="contact-card" href={BRAND.facebook} target="_blank" rel="noreferrer">
-          <span className="contact-icon"><Facebook /></span>
-          <strong>{copy.facebook}</strong>
-          <span className="contact-detail">Facebook · Tawfiq Media</span>
-          <ArrowUpLeft size={18} className="contact-arrow" />
-        </a>
-        <a className="contact-card" href={`https://wa.me/${BRAND.phoneInternational.replace("+", "")}`} target="_blank" rel="noreferrer">
-          <span className="contact-icon"><MessageCircle /></span>
-          <strong>{copy.whatsapp}</strong>
-          <span className="contact-detail" dir="ltr">{BRAND.phone}</span>
-          <ArrowUpLeft size={18} className="contact-arrow" />
-        </a>
-        <a className="contact-card" href={`tel:${BRAND.phoneInternational}`}>
-          <span className="contact-icon"><Phone /></span>
-          <strong>{copy.call}</strong>
-          <span className="contact-detail" dir="ltr">{BRAND.phone}</span>
-          <ArrowUpLeft size={18} className="contact-arrow" />
-        </a>
+        <a className="contact-card" href={BRAND.facebook} target="_blank" rel="noreferrer"><span className="contact-icon"><Facebook /></span><strong>{copy.facebook}</strong><span className="contact-detail">Facebook · Tawfiq Media</span><ArrowUpLeft size={18} className="contact-arrow" /></a>
+        <a className="contact-card" href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer"><span className="contact-icon"><MessageCircle /></span><strong>{copy.whatsapp}</strong><span className="contact-detail" dir="ltr">{BRAND.phone}</span><ArrowUpLeft size={18} className="contact-arrow" /></a>
+        <a className="contact-card" href={"tel:" + BRAND.phoneInternational}><span className="contact-icon"><Phone /></span><strong>{copy.call}</strong><span className="contact-detail" dir="ltr">{BRAND.phone}</span><ArrowUpLeft size={18} className="contact-arrow" /></a>
       </div>
     </main>
   );
 }
 
+function Header({ lang, setLang, page, setPage, copy }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [searchArticles, setSearchArticles] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const rtl = lang === "ar";
+  useEffect(() => {
+    if (!searchOpen) return;
+    let active = true;
+    setSearchLoading(true);
+    getApi("/api/public/articles?language=" + lang + "&limit=50")
+      .then((data) => { if (active) setSearchArticles(Array.isArray(data.articles) ? data.articles : []); })
+      .catch(() => { if (active) setSearchArticles([]); })
+      .finally(() => { if (active) setSearchLoading(false); });
+    return () => { active = false; };
+  }, [searchOpen, lang]);
+  const matching = searchArticles.filter((item) => {
+    const value = (item.title || "") + " " + (item.excerpt || "") + " " + (item.category_ar || "") + " " + (item.category_fr || "");
+    return query.trim() && value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  }).slice(0, 8);
+  const navigate = (id) => {
+    setPage(id);
+    setMenuOpen(false);
+    setSearchOpen(false);
+    setQuery("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const activeSection = page.split(":")[0];
+  return (
+    <header className="site-header">
+      <div className="topline"><div className="container topline-inner">
+        <span className="topline-note"><span className="live-dot" /> {copy.editorial}</span>
+        <div className="topline-actions">
+          <a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook size={15} /></a>
+          <a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={15} /></a>
+          <button className="language-button" onClick={() => setLang(rtl ? "fr" : "ar")}><Globe2 size={15} /> {copy.language}</button>
+        </div>
+      </div></div>
+      <div className="container masthead">
+        <button className="mobile-menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? copy.close : copy.open}>{menuOpen ? <X /> : <Menu />}</button>
+        <button className="brand-button" onClick={() => navigate("home")} aria-label="Tawfiq Media home"><BrandMark /></button>
+        <div className="masthead-center"><span>{rtl ? "منصة إعلامية" : "MÉDIA & INFORMATION"}</span><span className="masthead-rule" /><span>{rtl ? "الأخبار · التقارير · البرامج" : "ACTUALITÉS · REPORTAGES · ÉMISSIONS"}</span></div>
+        <button className="search-button" onClick={() => setSearchOpen(!searchOpen)} aria-label={rtl ? "بحث" : "Recherche"}>{searchOpen ? <X /> : <Search />}</button>
+      </div>
+      {searchOpen && <div className="search-panel"><div className="container search-panel-inner">
+        <Search size={18} />
+        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={rtl ? "ابحث في الأخبار والتقارير…" : "Rechercher dans les actualités…"} aria-label={rtl ? "عبارة البحث" : "Recherche"} autoFocus />
+        {searchLoading && <span className="search-loading">{rtl ? "جارٍ التحميل…" : "Chargement…"}</span>}
+        {query.trim() && <div className="search-results">
+          {matching.map((article) => <button key={article.id} onClick={() => navigate("article:" + article.slug)}><strong>{article.title}</strong><span>{article.excerpt}</span></button>)}
+          {!searchLoading && !matching.length && <p>{rtl ? "لا توجد نتائج مطابقة." : "Aucun résultat."}</p>}
+        </div>}
+      </div></div>}
+      <nav className={"nav-wrap" + (menuOpen ? " nav-wrap--open" : "")}>
+        <div className="container nav-inner">
+          {NAVIGATION.map((item) => <button key={item.id} className={activeSection === item.id ? "nav-item active" : "nav-item"} onClick={() => navigate(item.id)}>{item[lang]}</button>)}
+          <button className="nav-contact" onClick={() => navigate("contact")}>{rtl ? "تواصل معنا" : "Nous contacter"} <ArrowUpLeft size={16} /></button>
+        </div>
+      </nav>
+    </header>
+  );
+}
+
 function Footer({ lang, copy, setPage }) {
   const rtl = lang === "ar";
+  const navigate = (id) => { setPage(id); window.scrollTo({ top: 0, behavior: "smooth" }); };
   return (
     <footer className="site-footer">
       <div className="container footer-main">
-        <div className="footer-brand">
-          <BrandMark />
-          <p>{copy.footerText}</p>
-          <div className="footer-socials">
-            <a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook /></a>
-            <a href={`https://wa.me/${BRAND.phoneInternational.replace("+", "")}`} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle /></a>
-          </div>
-        </div>
-        <div className="footer-links">
-          <h3>{rtl ? "روابط الموقع" : "Navigation"}</h3>
-          {NAVIGATION.map((item) => (
-            <button key={item.id} onClick={() => { setPage(item.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}>{item[lang]}</button>
-          ))}
-        </div>
-        <div className="footer-contact">
-          <h3>{copy.contact}</h3>
-          <a href={BRAND.facebook} target="_blank" rel="noreferrer"><Facebook size={16} /> Facebook</a>
-          <a href={`https://wa.me/${BRAND.phoneInternational.replace("+", "")}`} target="_blank" rel="noreferrer"><MessageCircle size={16} /> WhatsApp</a>
-          <a href={`tel:${BRAND.phoneInternational}`}><Phone size={16} /> <span dir="ltr">{BRAND.phone}</span></a>
-        </div>
+        <div className="footer-brand"><BrandMark /><p>{copy.footerText}</p><div className="footer-socials"><a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook /></a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle /></a></div></div>
+        <div className="footer-links"><h3>{rtl ? "روابط الموقع" : "Navigation"}</h3>{NAVIGATION.map((item) => <button key={item.id} onClick={() => navigate(item.id)}>{item[lang]}</button>)}</div>
+        <div className="footer-contact"><h3>{copy.contact}</h3><a href={BRAND.facebook} target="_blank" rel="noreferrer"><Facebook size={16} /> Facebook</a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer"><MessageCircle size={16} /> WhatsApp</a><a href={"tel:" + BRAND.phoneInternational}><Phone size={16} /> <span dir="ltr">{BRAND.phone}</span></a></div>
       </div>
-      <div className="container footer-bottom">
-        <span>© {new Date().getFullYear()} TAWFIQ MEDIA. {copy.rights}.</span>
-        <span>{rtl ? "العربية · الفرنسية" : "ARABE · FRANÇAIS"}</span>
-      </div>
+      <div className="container footer-bottom"><span>© {new Date().getFullYear()} TAWFIQ MEDIA. {copy.rights}.</span><span>{rtl ? "العربية · الفرنسية" : "ARABE · FRANÇAIS"}</span></div>
     </footer>
   );
+}
+
+function routeFromHash() {
+  const raw = window.location.hash.replace(/^#\/?/, "");
+  const parts = raw.split("/").filter(Boolean);
+  if (parts[0] === "article" && parts[1]) return "article:" + decodeURIComponent(parts.slice(1).join("/"));
+  if (parts[0] === "category" && parts[1]) return "category:" + decodeURIComponent(parts.slice(1).join("/"));
+  const valid = ["home", "news", "reports", "programs", "videos", "team", "about", "contact"];
+  return valid.includes(parts[0]) ? parts[0] : "home";
+}
+
+function hashForPage(page) {
+  if (page.startsWith("article:")) return "#/article/" + encodeURIComponent(page.slice(8));
+  if (page.startsWith("category:")) return "#/category/" + encodeURIComponent(page.slice(9));
+  return page === "home" ? "" : "#/" + page;
 }
 
 export default function App() {
   const isAdminPage = window.location.pathname === "/admin" || window.location.pathname === "/admin/";
   const [lang, setLang] = useState("ar");
-  const [page, setPage] = useState("home");
+  const [page, setPageState] = useState(routeFromHash);
   const copy = COPY[lang];
   const rtl = lang === "ar";
-
+  const setPage = (nextPage) => {
+    setPageState(nextPage);
+    const hash = hashForPage(nextPage);
+    const nextUrl = window.location.pathname + window.location.search + hash;
+    if (window.location.pathname + window.location.search + window.location.hash !== nextUrl) window.history.pushState(null, "", nextUrl);
+  };
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = rtl ? "rtl" : "ltr";
-    document.title = `${rtl ? "التوفيق ميديا" : "Tawfiq Media"} | TAWFIQ MEDIA`;
-  }, [lang, rtl]);
-
+    const routeLabel = page.startsWith("article:") ? (rtl ? "خبر" : "Article") :
+      page.startsWith("category:") ? (rtl ? "القسم" : "Rubrique") : (copy[page] || copy.home);
+    document.title = routeLabel + " | " + (rtl ? "التوفيق ميديا" : "Tawfiq Media");
+  }, [lang, rtl, page, copy]);
   useEffect(() => {
-    const nextHash = page === "home" ? "" : page.replace(":", "/");
-    window.history.replaceState(null, "", nextHash ? `#/${nextHash}` : window.location.pathname);
-  }, [page]);
-
-  const content = useMemo(() => {
-    if (page.startsWith("category:")) return <CategoryPage lang={lang} copy={copy} slug={page.split(":")[1]} setPage={setPage} />;
-    if (["news", "reports", "programs", "videos"].includes(page)) return <ListingPage lang={lang} copy={copy} page={page} setPage={setPage} />;
-    if (page === "team") return <TeamPage lang={lang} copy={copy} />;
-    if (page === "about") return <AboutPage lang={lang} copy={copy} />;
-    if (page === "contact") return <ContactPage lang={lang} copy={copy} />;
-    return <HomePage lang={lang} copy={copy} setPage={setPage} />;
-  }, [page, lang, copy]);
-
+    const sync = () => setPageState(routeFromHash());
+    window.addEventListener("popstate", sync);
+    window.addEventListener("hashchange", sync);
+    return () => { window.removeEventListener("popstate", sync); window.removeEventListener("hashchange", sync); };
+  }, []);
   if (isAdminPage) return <AdminPage />;
-
-  return (
-    <div className={`app-shell ${rtl ? "is-rtl" : "is-ltr"}`}>
-      <Header lang={lang} setLang={setLang} page={page} setPage={setPage} copy={copy} />
-      {content}
-      <Footer lang={lang} copy={copy} setPage={setPage} />
-    </div>
-  );
+  let content;
+  if (page.startsWith("article:")) content = <ArticlePage key={page + lang} slug={page.slice(8)} lang={lang} setPage={setPage} />;
+  else if (page.startsWith("category:")) content = <CategoryPage lang={lang} copy={copy} slug={page.slice(9)} setPage={setPage} />;
+  else if (["news", "reports", "programs"].includes(page)) content = <ListingPage lang={lang} copy={copy} page={page} setPage={setPage} />;
+  else if (page === "videos") content = <VideosListingPage lang={lang} setPage={setPage} />;
+  else if (page === "team") content = <TeamPage lang={lang} copy={copy} />;
+  else if (page === "about") content = <AboutPage lang={lang} copy={copy} />;
+  else if (page === "contact") content = <ContactPage lang={lang} copy={copy} />;
+  else content = <HomePage lang={lang} copy={copy} setPage={setPage} />;
+  return <div className={"app-shell " + (rtl ? "is-rtl" : "is-ltr")}><Header lang={lang} setLang={setLang} page={page} setPage={setPage} copy={copy} />{content}<Footer lang={lang} copy={copy} setPage={setPage} /></div>;
 }

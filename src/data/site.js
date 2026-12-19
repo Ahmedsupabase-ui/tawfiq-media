@@ -15,7 +15,9 @@ export const CATEGORIES = [
   { slug: "education", ar: "تعليم", fr: "Éducation", number: "05" },
   { slug: "culture", ar: "ثقافة", fr: "Culture", number: "06" },
   { slug: "sports", ar: "رياضة", fr: "Sport", number: "07" },
-  { slug: "reports", ar: "تقارير وتحقيقات", fr: "Reportages & enquêtes", number: "08" },
+  { slug: "investigations", ar: "تقارير وتحقيقات", fr: "Reportages & enquêtes", number: "08" },
+  { slug: "international", ar: "أخبار دولية", fr: "Actualités internationales", number: "09" },
+  { slug: "programs", ar: "البرامج", fr: "Émissions", number: "10" },
 ];
 
 export const NAVIGATION = [
