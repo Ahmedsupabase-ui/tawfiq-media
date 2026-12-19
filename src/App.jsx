@@ -66,6 +66,7 @@ function useArticles(lang, category, limit = 30) {
 
 function ArticleCard({ article, lang, onOpen, compact = false }) {
   const category = lang === "fr" ? article.category_fr : article.category_ar;
+  const DirectionArrow = lang === "ar" ? ArrowLeft : ArrowRight;
   return (
     <button
       type="button"
@@ -86,13 +87,14 @@ function ArticleCard({ article, lang, onOpen, compact = false }) {
         </span>
         <strong>{article.title}</strong>
         {article.excerpt && <span className="article-excerpt">{article.excerpt}</span>}
-        <span className="article-read-more">{lang === "ar" ? "اقرأ التفاصيل" : "Lire la suite"} <ArrowLeft size={15} /></span>
+        <span className="article-read-more">{lang === "ar" ? "اقرأ التفاصيل" : "Lire la suite"} <DirectionArrow size={15} /></span>
       </span>
     </button>
   );
 }
 
 function BreakingTicker({ articles, lang, onOpen }) {
+  const DirectionArrow = lang === "ar" ? ArrowLeft : ArrowRight;
   if (!articles.length) return null;
   return (
     <section className="breaking-ticker container" aria-label={lang === "ar" ? "الأخبار العاجلة" : "Actualités urgentes"}>
@@ -100,7 +102,7 @@ function BreakingTicker({ articles, lang, onOpen }) {
       <div className="breaking-ticker-items">
         {articles.slice(0, 3).map((article) => (
           <button type="button" key={article.id} onClick={() => onOpen("article:" + article.slug)}>
-            <span>{article.title}</span><ArrowLeft size={14} />
+            <span>{article.title}</span><DirectionArrow size={14} />
           </button>
         ))}
       </div>
@@ -405,6 +407,7 @@ function CategoryPage({ lang, copy, slug, setPage }) {
 }
 
 function ArticlePage({ lang, slug, setPage }) {
+  const BackArrow = lang === "ar" ? ArrowRight : ArrowLeft;
   const [article, setArticle] = useState(null);
   const [status, setStatus] = useState("loading");
   const [copied, setCopied] = useState(false);
@@ -445,7 +448,7 @@ function ArticlePage({ lang, slug, setPage }) {
   const bodyParagraphs = String(article.body || "").split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
   return (
     <main className="article-page container">
-      <button className="article-back" onClick={() => setPage("news")}><ArrowRight size={16} /> {lang === "ar" ? "العودة إلى الأخبار" : "Retour aux actualités"}</button>
+      <button className="article-back" onClick={() => setPage("news")}><BackArrow size={16} /> {lang === "ar" ? "العودة إلى الأخبار" : "Retour aux actualités"}</button>
       <article className="article-detail">
         <div className="article-detail-meta">
           {category && <span className="article-category">{category}</span>}
@@ -565,6 +568,7 @@ function Header({ lang, setLang, page, setPage, copy }) {
   const [searchArticles, setSearchArticles] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const rtl = lang === "ar";
+  const DirectionArrow = rtl ? ArrowLeft : ArrowRight;
   useEffect(() => {
     if (!searchOpen) return;
     let active = true;
@@ -619,7 +623,7 @@ function Header({ lang, setLang, page, setPage, copy }) {
             {query && <button type="button" className="search-clear" onClick={() => setQuery("")} aria-label={rtl ? "مسح البحث" : "Effacer la recherche"}><X size={17} /></button>}
             {searchLoading && <span className="search-loading" role="status">{rtl ? "جارٍ التحميل…" : "Chargement…"}</span>}
             {query.trim() ? (
-              <div className="search-results" role="listbox" aria-label={rtl ? "نتائج البحث" : "Résultats de recherche"}>
+              <div className="search-results" role="region" aria-label={rtl ? "نتائج البحث" : "Résultats de recherche"}>
                 {matching.map((article) => {
                   const category = rtl ? article.category_ar : article.category_fr;
                   return (
@@ -630,7 +634,7 @@ function Header({ lang, setLang, page, setPage, copy }) {
                         <small>{category || (rtl ? "أخبار" : "Actualités")} · {formatDate(article.published_at, lang)}</small>
                         {article.excerpt && <span>{article.excerpt}</span>}
                       </span>
-                      <ArrowLeft size={16} aria-hidden="true" />
+                      <DirectionArrow size={16} aria-hidden="true" />
                     </button>
                   );
                 })}
