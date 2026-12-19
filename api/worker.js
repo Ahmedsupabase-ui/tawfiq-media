@@ -1494,8 +1494,10 @@ export default {
         });
         return json({article:{...article,cover_image_url:coverImageUrl,videos}},200,corsOrigin);
       }
-      const rawLimit=Number.parseInt(url.searchParams.get("limit")||"30",10);
-      const limit=Number.isFinite(rawLimit)?Math.min(Math.max(rawLimit,1),50):30;
+      const rawLimit=Number.parseInt(url.searchParams.get("limit")||"12",10);
+      const limit=Number.isFinite(rawLimit)?Math.min(Math.max(rawLimit,1),50):12;
+      const rawOffset=Number.parseInt(url.searchParams.get("offset")||"0",10);
+      const offset=Number.isFinite(rawOffset)?Math.min(Math.max(rawOffset,0),1000000):0;
       const categoryFilter=categorySlug?" AND c.slug = ?":"";
       const sql=
         "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.cover_media_id,"+
@@ -1509,16 +1511,20 @@ export default {
         "LEFT JOIN article_translations fallback ON fallback.article_id=a.id AND fallback.language='ar' "+
         "WHERE a.status='published' AND (selected.article_id IS NOT NULL OR fallback.article_id IS NOT NULL)"+
         categoryFilter+
-        " ORDER BY a.is_breaking DESC,a.is_featured DESC,a.published_at DESC LIMIT ?";
+        " ORDER BY a.is_breaking DESC,a.is_featured DESC,a.published_at DESC,a.id DESC LIMIT ? OFFSET ?";
       const query=env.DB.prepare(sql);
-      const result=categorySlug?await query.bind(language,categorySlug,limit).all():await query.bind(language,limit).all();
-      const articles=(result.results||[]).map((article)=>({
+      const result=categorySlug
+        ?await query.bind(language,categorySlug,limit+1,offset).all()
+        :await query.bind(language,limit+1,offset).all();
+      const rows=result.results||[];
+      const hasMore=rows.length>limit;
+      const articles=rows.slice(0,limit).map((article)=>({
         ...article,
         cover_image_url:article.cover_media_id
           ? new URL("/api/media/" + encodeURIComponent(article.cover_media_id),request.url).toString()
           : null
       }));
-      return json({articles},200,corsOrigin);
+      return json({articles,hasMore},200,corsOrigin);
     }
 
     if (url.pathname === "/api/admin/article" && request.method === "GET") {
