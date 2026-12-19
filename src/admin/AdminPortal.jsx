@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { SignIn, UserButton, useAuth, useUser } from "@clerk/react";
-import { ArrowLeft, CheckCircle2, CircleAlert, Copy, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CircleAlert, Copy, LoaderCircle, ShieldCheck, Newspaper, Image as ImageIcon, Video, Users } from "lucide-react";
+import ArticlesManager from "./ArticlesManager.jsx";
 import "./admin.css";
 
 const API_BASE = (import.meta.env.VITE_TAWFIQ_API_URL || "https://tawfiq-media-api.tawfiq-media-news.workers.dev").replace(/\/$/, "");
@@ -42,6 +43,7 @@ function AdminPortalContent() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [activeModule, setActiveModule] = useState("home");
 
   useEffect(() => {
     let cancelled = false;
@@ -216,6 +218,18 @@ function AdminPortalContent() {
     );
   }
 
+  if (activeModule === "articles") {
+    return (
+      <main className="admin-dashboard" dir="rtl">
+        <header className="admin-dashboard-header">
+          <a href="/" className="admin-dashboard-brand"><span className="admin-brand-mark">ت</span><span><strong>التوفيق ميديا</strong><small>لوحة الإدارة والتحرير</small></span></a>
+          <div className="admin-account"><UserButton /></div>
+        </header>
+        <ArticlesManager getToken={getToken} onBack={() => setActiveModule("home")} />
+      </main>
+    );
+  }
+
   return (
     <main className="admin-dashboard" dir="rtl">
       <header className="admin-dashboard-header">
@@ -239,10 +253,12 @@ function AdminPortalContent() {
           {roles.map((role) => <span key={role}>{ROLE_LABELS[role] || role}</span>)}
         </div>
         <div className="admin-module-grid">
-          <article><strong>الأخبار</strong><span>إنشاء الأخبار وتحريرها ونشرها</span><small>قيد التجهيز</small></article>
-          <article><strong>مكتبة الوسائط</strong><span>إدارة الصور والملفات الصحفية</span><small>قيد التجهيز</small></article>
-          <article><strong>الفيديوهات</strong><span>إضافة روابط الفيديو الخارجية</span><small>قيد التجهيز</small></article>
-          <article><strong>فريق التحرير</strong><span>المستخدمون والأدوار والصلاحيات</span><small>قيد التجهيز</small></article>
+          <button type="button" className="admin-module-card admin-module-card--active" onClick={() => setActiveModule("articles")}>
+            <span className="admin-module-icon"><Newspaper size={22}/></span><strong>الأخبار</strong><span>إنشاء الأخبار وتحريرها ونشرها</span><small>متاح الآن <ArrowLeft size={13}/></small>
+          </button>
+          <article className="admin-module-card"><span className="admin-module-icon"><ImageIcon size={22}/></span><strong>مكتبة الوسائط</strong><span>إدارة الصور والملفات الصحفية</span><small>قيد التجهيز</small></article>
+          <article className="admin-module-card"><span className="admin-module-icon"><Video size={22}/></span><strong>الفيديوهات</strong><span>إضافة روابط الفيديو الخارجية</span><small>قيد التجهيز</small></article>
+          <article className="admin-module-card"><span className="admin-module-icon"><Users size={22}/></span><strong>فريق التحرير</strong><span>المستخدمون والأدوار والصلاحيات</span><small>قيد التجهيز</small></article>
         </div>
         <button className="admin-secondary-button" onClick={() => signOut()}>تسجيل الخروج</button>
       </section>
