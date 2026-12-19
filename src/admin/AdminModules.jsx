@@ -305,6 +305,7 @@ export function FacebookSyncManager({ getToken, onBack }) {
   const [busy, setBusy] = useState(false);
   const [appId, setAppId] = useState("");
   const [appSecret, setAppSecret] = useState("");
+  const [showCredentials, setShowCredentials] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [copied, setCopied] = useState("");
@@ -325,6 +326,7 @@ export function FacebookSyncManager({ getToken, onBack }) {
     try {
       const data = await request("/api/admin/integrations/facebook/status");
       setStatus(data);
+      setAppId(data.appId || "");
     } catch (e) {
       setError(e.message || "تعذر قراءة حالة ربط فيسبوك.");
     } finally {
@@ -401,20 +403,21 @@ export function FacebookSyncManager({ getToken, onBack }) {
               <span>الصفحة المتصلة: <strong>{status.page?.name || "Facebook Page"}</strong>. ستستقبل المنصة إشعارات المنشورات الجديدة من الصفحة.</span>
             </div>
           )}
-          {!status?.configured && (
+          {(!status?.configured || showCredentials) && (
             <form className="admin-upload-panel" onSubmit={saveCredentials}>
-              <div className="admin-panel-heading"><span className="admin-module-icon"><ShieldCheck size={21}/></span><div><strong>بيانات تطبيق Meta</strong><small>أدخل App ID وApp Secret من إعدادات تطبيق Tawfiq Media في Meta for Developers.</small></div></div>
+              <div className="admin-panel-heading"><span className="admin-module-icon"><ShieldCheck size={21}/></span><div><strong>بيانات تطبيق Meta</strong><small>أدخل App ID وApp Secret من إعدادات تطبيق Tawfiq Media في Meta for Developers. يُرسل السر إلى الخادم عبر HTTPS ويُحفظ مشفّرًا.</small></div></div>
+              {!status?.configured && <div className="admin-help-text">أنشئ التطبيق من <a href="https://developers.facebook.com/apps/" target="_blank" rel="noreferrer">Meta for Developers</a>، واختر حالة الاستخدام Manage everything on your Page، ثم انسخ App ID وApp Secret من App settings → Basic. لا ترسل السر في رسالة أو بريد.</div>}
               <div className="admin-form-grid">
                 <label className="admin-field"><span>App ID *</span><input required inputMode="numeric" dir="ltr" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="رقم التطبيق"/></label>
                 <label className="admin-field"><span>App Secret *</span><input required type="password" dir="ltr" autoComplete="off" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} placeholder="سر التطبيق"/></label>
               </div>
-              <div className="admin-form-actions"><button className="admin-primary-button" type="submit" disabled={busy || !appId.trim() || !appSecret.trim()}>{busy ? <LoaderCircle className="admin-spin" size={17}/> : <ShieldCheck size={17}/>} حفظ مشفّر</button></div>
+              <div className="admin-form-actions"><button className="admin-primary-button" type="submit" disabled={busy || !appId.trim() || !appSecret.trim()}>{busy ? <LoaderCircle className="admin-spin" size={17}/> : <ShieldCheck size={17}/>} حفظ مشفّر</button>{status?.configured && <button className="admin-secondary-button" type="button" onClick={() => setShowCredentials(false)} disabled={busy}>إلغاء</button>}</div>
             </form>
           )}
-          {status?.configured && !connected && (
+          {status?.configured && (
             <div className="admin-upload-panel">
               <div className="admin-panel-heading"><span className="admin-module-icon"><Facebook size={21}/></span><div><strong>التفويض عبر فيسبوك</strong><small>سيطلب Meta موافقتك على صلاحيات الصفحة اللازمة للمزامنة.</small></div></div>
-              <button type="button" className="admin-primary-button" onClick={connectPage} disabled={busy}>{busy ? <LoaderCircle className="admin-spin" size={17}/> : <ExternalLink size={17}/>} ربط صفحة فيسبوك</button>
+              <div className="admin-form-actions"><button type="button" className="admin-primary-button" onClick={connectPage} disabled={busy || connected}>{busy ? <LoaderCircle className="admin-spin" size={17}/> : <ExternalLink size={17}/>} {connected ? "الصفحة متصلة" : "ربط صفحة فيسبوك"}</button><button type="button" className="admin-secondary-button" onClick={() => setShowCredentials(true)} disabled={busy}>تغيير بيانات التطبيق</button></div>
             </div>
           )}
           <div className="admin-upload-panel">
