@@ -737,6 +737,81 @@ export default {
       }
     }
 
+
+    const adClickMatch=url.pathname.match(new RegExp("^/api/public/ads/([a-zA-Z0-9-]+)/click$"));
+    if(adClickMatch&&request.method==="GET"){
+      const ad=await env.DB.prepare("SELECT id,target_url FROM ads WHERE id=? AND status='active' AND (starts_at IS NULL OR datetime(starts_at)<=CURRENT_TIMESTAMP) AND (ends_at IS NULL OR datetime(ends_at)>=CURRENT_TIMESTAMP) LIMIT 1").bind(adClickMatch[1]).first();
+      if(!ad)return new Response("Advertisement not available",{status:404});
+      let target;try{target=new URL(ad.target_url);}catch{return new Response("Invalid destination",{status:400});}
+      if(target.protocol!=="https:")return new Response("Invalid destination",{status:400});
+      await env.DB.prepare("UPDATE ads SET clicks_count=clicks_count+1 WHERE id=?").bind(ad.id).run();
+      return Response.redirect(target.toString(),302);
+    }
+    if(url.pathname==="/api/public/ads"&&request.method==="GET"){
+      const placement=cleanString(url.searchParams.get("placement"),40),valid=["home_top","home_mid","news_top","article_bottom","footer"];
+      if(placement&&!valid.includes(placement))return json({ads:[]},200,corsOrigin);
+      const result=await env.DB.prepare("SELECT a.id,a.name,a.placement,a.alt_ar,a.alt_fr,m.id AS media_id FROM ads a JOIN media m ON m.id=a.media_id WHERE a.status='active' AND (a.starts_at IS NULL OR datetime(a.starts_at)<=CURRENT_TIMESTAMP) AND (a.ends_at IS NULL OR datetime(a.ends_at)>=CURRENT_TIMESTAMP) AND (?='' OR a.placement=?) ORDER BY a.sort_order,a.created_at DESC LIMIT 8").bind(placement,placement).all();
+      const rows=result.results||[];if(rows.length)await env.DB.batch(rows.map(x=>env.DB.prepare("UPDATE ads SET impressions_count=impressions_count+1 WHERE id=?").bind(x.id)));
+      return json({ads:rows.map(x=>({id:x.id,name:x.name,placement:x.placement,alt_ar:x.alt_ar,alt_fr:x.alt_fr,image_url:"/api/media/"+x.media_id,click_url:"/api/public/ads/"+x.id+"/click"}))},200,corsOrigin);
+    }
+    if(url.pathname==="/api/admin/ads"&&request.method==="GET"){
+      const staff=await authenticateRoles(request,env,["super_admin","admin"]);if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
+      const result=await env.DB.prepare("SELECT a.id,a.name,a.media_id,a.target_url,a.placement,a.alt_ar,a.alt_fr,a.status,a.starts_at,a.ends_at,a.sort_order,a.impressions_count,a.clicks_count,a.created_at,a.updated_at,m.original_name FROM ads a LEFT JOIN media m ON m.id=a.media_id ORDER BY a.created_at DESC LIMIT 200").all();
+      return json({ads:(result.results||[]).map(a=>({...a,image_url:a.media_id?"/api/media/"+a.media_id:null}))},200,corsOrigin);
+    }
+    if(url.pathname==="/api/admin/ads"&&request.method==="POST"){
+      const staff=await authenticateRoles(request,env,["super_admin","admin"]);if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
+      const p=await request.json().catch(()=>null),name=cleanString(p?.name,180),mediaId=cleanString(p?.mediaId,80),targetUrl=cleanString(p?.targetUrl,1200),placement=cleanString(p?.placement,40);
+      const altAr=cleanString(p?.altAr,240),altFr=cleanString(p?.altFr,240),status=p?.status==="active"?"active":"paused",sortOrder=Math.max(0,Math.min(9999,Number(p?.sortOrder)||100));
+      const valid=["home_top","home_mid","news_top","article_bottom","footer"];let target;try{target=new URL(targetUrl);}catch{target=null;}
+      if(!name||!mediaId||!target||target.protocol!=="https:")return json({error:!mediaId?"ad_media_required":"ad_target_invalid"},400,corsOrigin);
+      if(!valid.includes(placement))return json({error:"ad_placement_invalid"},400,corsOrigin);
+      const media=await env.DB.prepare("SELECT id FROM media WHERE id=? AND content_type LIKE 'image/%' LIMIT 1").bind(mediaId).first();if(!media)return json({error:"ad_media_required"},400,corsOrigin);
+      const parseDate=v=>{if(!v)return null;const d=new Date(v);return Number.isNaN(d.getTime())?"invalid":d.toISOString().slice(0,19).replace("T"," ");};
+      const starts=parseDate(p?.startsAt),ends=parseDate(p?.endsAt);if(starts==="invalid"||ends==="invalid"||(starts&&ends&&new Date(starts)>new Date(ends)))return json({error:"ad_dates_invalid"},400,corsOrigin);
+      await env.DB.prepare("INSERT INTO ads (id,name,media_id,target_url,placement,alt_ar,alt_fr,status,starts_at,ends_at,sort_order,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),name,mediaId,target.toString(),placement,altAr||null,altFr||null,status,starts,ends,sortOrder,staff.user.id).run();
+      return json({ok:true},201,corsOrigin);
+    }
+    const adminAdMatch=url.pathname.match(new RegExp("^/api/admin/ads/([a-zA-Z0-9-]+)$"));
+    if(adminAdMatch&&request.method==="PATCH"){
+      const staff=await authenticateRoles(request,env,["super_admin","admin"]);if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
+      const p=await request.json().catch(()=>null),name=cleanString(p?.name,180),mediaId=cleanString(p?.mediaId,80),targetUrl=cleanString(p?.targetUrl,1200),placement=cleanString(p?.placement,40);
+      const altAr=cleanString(p?.altAr,240),altFr=cleanString(p?.altFr,240),status=p?.status==="active"?"active":"paused",sortOrder=Math.max(0,Math.min(9999,Number(p?.sortOrder)||100));
+      const valid=["home_top","home_mid","news_top","article_bottom","footer"];let target;try{target=new URL(targetUrl);}catch{target=null;}
+      if(!name||!mediaId||!target||target.protocol!=="https:")return json({error:!mediaId?"ad_media_required":"ad_target_invalid"},400,corsOrigin);
+      if(!valid.includes(placement))return json({error:"ad_placement_invalid"},400,corsOrigin);
+      const media=await env.DB.prepare("SELECT id FROM media WHERE id=? AND content_type LIKE 'image/%' LIMIT 1").bind(mediaId).first();if(!media)return json({error:"ad_media_required"},400,corsOrigin);
+      const parseDate=v=>{if(!v)return null;const d=new Date(v);return Number.isNaN(d.getTime())?"invalid":d.toISOString().slice(0,19).replace("T"," ");};
+      const starts=parseDate(p?.startsAt),ends=parseDate(p?.endsAt);if(starts==="invalid"||ends==="invalid"||(starts&&ends&&new Date(starts)>new Date(ends)))return json({error:"ad_dates_invalid"},400,corsOrigin);
+      const updated=await env.DB.prepare("UPDATE ads SET name=?,media_id=?,target_url=?,placement=?,alt_ar=?,alt_fr=?,status=?,starts_at=?,ends_at=?,sort_order=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(name,mediaId,target.toString(),placement,altAr||null,altFr||null,status,starts,ends,sortOrder,adminAdMatch[1]).run();
+      if((updated.meta?.changes||0)!==1)return json({error:"ad_not_found"},404,corsOrigin);return json({ok:true},200,corsOrigin);
+    }
+    if(adminAdMatch&&request.method==="DELETE"){
+      const staff=await authenticateRoles(request,env,["super_admin","admin"]);if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
+      const deleted=await env.DB.prepare("DELETE FROM ads WHERE id=?").bind(adminAdMatch[1]).run();if((deleted.meta?.changes||0)!==1)return json({error:"ad_not_found"},404,corsOrigin);return json({ok:true},200,corsOrigin);
+    }
+    if(url.pathname==="/api/public/analytics/view"&&request.method==="POST"){
+      if(!trustedAuthRequest(request,corsOrigin))return json({error:"origin_not_allowed"},403,corsOrigin);
+      const p=await request.json().catch(()=>null),page=cleanString(p?.page,200),language=p?.language==="fr"?"fr":"ar";
+      if(!page.startsWith("/")||page.startsWith("/admin")||page.includes(".."))return json({error:"invalid_page"},400,corsOrigin);
+      await env.DB.prepare("INSERT INTO page_views (view_date,page_path,language,views) VALUES (date('now'),?,?,1) ON CONFLICT(view_date,page_path,language) DO UPDATE SET views=views+1").bind(page,language).run();
+      return json({ok:true},202,corsOrigin);
+    }
+    if(url.pathname==="/api/admin/analytics/overview"&&request.method==="GET"){
+      const staff=await authenticateRoles(request,env,["super_admin","admin","chief_editor"]);if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
+      const [summary,top,daily]=await Promise.all([
+       env.DB.prepare("SELECT COALESCE(SUM(views),0) total_views,COALESCE(SUM(CASE WHEN view_date=date('now') THEN views ELSE 0 END),0) today_views,COUNT(DISTINCT page_path) pages_viewed FROM page_views WHERE view_date>=date('now','-29 days')").first(),
+       env.DB.prepare("SELECT page_path,SUM(views) views FROM page_views WHERE view_date>=date('now','-29 days') GROUP BY page_path ORDER BY views DESC LIMIT 10").all(),
+       env.DB.prepare("SELECT view_date,SUM(views) views FROM page_views WHERE view_date>=date('now','-29 days') GROUP BY view_date ORDER BY view_date DESC LIMIT 30").all()
+      ]);
+      return json({summary:{totalViews:summary?.total_views||0,todayViews:summary?.today_views||0,pagesViewed:summary?.pages_viewed||0},topPages:top.results||[],daily:(daily.results||[]).reverse()},200,corsOrigin);
+    }
+    if(url.pathname==="/api/admin/integrations/facebook/imports"&&request.method==="GET"){
+      const staff=await authenticateRoles(request,env,["super_admin"]);if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
+      const result=await env.DB.prepare("SELECT s.id,s.external_post_id,s.external_url,s.status,s.error_code,s.created_at,s.updated_at,COALESCE(ar.title,fr.title,'') article_title FROM social_imports s LEFT JOIN articles a ON a.id=s.article_id LEFT JOIN article_translations ar ON ar.article_id=a.id AND ar.language='ar' LEFT JOIN article_translations fr ON fr.article_id=a.id AND fr.language='fr' WHERE s.platform='facebook' ORDER BY s.created_at DESC LIMIT 30").all();
+      return json({imports:result.results||[]},200,corsOrigin);
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       try {
         const row = await env.DB.prepare("SELECT 1 AS ok").first();
