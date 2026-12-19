@@ -408,6 +408,7 @@ export default {
       try { verificationToken = await facebookWebhookVerifyToken(env); } catch {}
       return json({
         configured: Boolean(integration?.app_id),
+        appId: integration?.app_id || "",
         connected: integration?.status === "connected",
         page: integration ? {
           id: integration.page_id, name: integration.page_name,
