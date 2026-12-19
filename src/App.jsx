@@ -244,27 +244,22 @@ function VideosPage({ lang, onOpen }) {
   );
 }
 
-function SectionHeading({ eyebrow, title, description, action, onAction, lang }) {
+function SectionHeading({ title, action, onAction, lang }) {
   const Arrow = lang === "ar" ? ArrowLeft : ArrowRight;
   return (
     <div className="section-heading">
-      <div>
-        {eyebrow && <span className="eyebrow">{eyebrow}</span>}
-        <h2>{title}</h2>
-        {description && <p>{description}</p>}
-      </div>
+      <h2>{title}</h2>
       {action && <button className="text-link" onClick={onAction}>{action} <Arrow size={17} /></button>}
     </div>
   );
 }
 
-function PageIntro({ eyebrow, title, description, icon: Icon }) {
+function PageIntro({ title, description, icon: Icon }) {
   return (
     <div className="page-intro">
       {Icon && <div className="page-intro-icon"><Icon size={26} /></div>}
-      <span className="eyebrow">{eyebrow}</span>
       <h1>{title}</h1>
-      <p>{description}</p>
+      {description && <p>{description}</p>}
     </div>
   );
 }
@@ -281,18 +276,13 @@ function HomePage({ lang, copy, setPage }) {
       <BreakingTicker articles={breakingArticles} lang={lang} onOpen={setPage} />
       <section className="hero container">
         <div className="hero-copy">
-          <div className="hero-kicker"><span className="kicker-line" />{copy.heroEyebrow}</div>
-          <h1>{copy.heroTitle}<br /><em>{copy.heroTitleAccent}</em></h1>
+Hero kicker          <h1>{copy.heroTitle}<br /><em>{copy.heroTitleAccent}</em></h1>
           <p className="hero-description">{copy.heroText}</p>
           <div className="hero-actions">
             <button className="button-primary" onClick={() => setPage("news")}>{copy.exploreNews} <Arrow size={18} /></button>
             <button className="button-quiet" onClick={() => setPage("about")}>{copy.discover}</button>
           </div>
-          <div className="hero-meta">
-            <span><Check size={15} /> {rtl ? "العربية والفرنسية" : "Arabe & français"}</span>
-            <span><Globe2 size={15} /> {rtl ? "تغطية إعلامية" : "Couverture médiatique"}</span>
-          </div>
-        </div>
+Hero meta        </div>
         <div className={"hero-art" + (featuredArticle ? " hero-art--featured" : "")} aria-label="Tawfiq Media">
           {featuredArticle ? (
             <button
@@ -325,14 +315,7 @@ function HomePage({ lang, copy, setPage }) {
               <div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" /><div className="hero-glow" />
               <div className="hero-brand-panel">
                 <BrandMark compact />
-                <div className="hero-brand-copy">
-                  <span>{rtl ? "من موريتانيا إلى العالم" : "DE LA MAURITANIE AU MONDE"}</span>
-                  <strong>{rtl ? "أخبار، تقارير، وتغطيات موثوقة." : "Actualités, reportages et couverture."}</strong>
-                </div>
-                <button type="button" className="hero-brand-action" onClick={() => setPage("news")}>
-                  {copy.exploreNews} <Arrow size={16} />
-                </button>
-              </div>
+Hero brand microcopy              </div>
             </>
           )}
         </div>
@@ -340,11 +323,11 @@ function HomePage({ lang, copy, setPage }) {
       <AdSlot lang={lang} placement="home_top" />
 
       <section className="category-section container">
-        <SectionHeading eyebrow={rtl ? "اكتشف المحتوى" : "EXPLORER"} title={copy.categories} description={copy.categoriesText} lang={lang} />
+        <SectionHeading title={copy.categories} lang={lang} />
         <div className="category-grid">
           {CATEGORIES.map((item) => (
             <button key={item.slug} className="category-card" onClick={() => setPage("category:" + item.slug)}>
-              <span className="category-number">{item.number}</span><strong>{item[lang]}</strong>
+              <strong>{item[lang]}</strong>
               <span className="category-arrow"><Arrow size={17} /></span>
             </button>
           ))}
@@ -353,7 +336,7 @@ function HomePage({ lang, copy, setPage }) {
 
       <section className="latest-section">
         <div className="container">
-          <SectionHeading eyebrow={rtl ? "من غرفة الأخبار" : "LA RÉDACTION"} title={copy.latest} description={copy.latestText} action={copy.allNews} onAction={() => setPage("news")} lang={lang} />
+          <SectionHeading title={copy.latest} action={copy.allNews} onAction={() => setPage("news")} lang={lang} />
           {status === "loading" && <div className="feed-status">{rtl ? "جارٍ تحميل آخر الأخبار…" : "Chargement des dernières actualités…"}</div>}
           {status === "error" && <EmptyState lang={lang} title={rtl ? "تعذر تحميل الأخبار" : "Impossible de charger les actualités"} icon={AlertCircle} />}
           {status === "ready" && (latestArticles.length ? (
@@ -388,7 +371,7 @@ function ListingPage({ lang, copy, page, setPage }) {
   const Icon = detail.icon;
   return (
     <main className="inner-page container">
-      <PageIntro eyebrow={detail.tag} title={detail.title} description={detail.text} icon={Icon} />
+      <PageIntro title={detail.title} icon={Icon} />
       <AdSlot lang={lang} placement="news_top" />
       <ArticleCollection lang={lang} category={detail.category} onOpen={(slug) => setPage("article:" + slug)} icon={Icon} />
     </main>
@@ -400,7 +383,7 @@ function CategoryPage({ lang, copy, slug, setPage }) {
   if (!category) return <ListingPage lang={lang} copy={copy} page="news" setPage={setPage} />;
   return (
     <main className="inner-page container">
-      <PageIntro eyebrow={copy.section + " · " + category.number} title={category[lang]} description={lang === "ar" ? "تابع آخر المواد المنشورة في هذا القسم." : "Retrouvez les dernières publications de cette rubrique."} icon={Newspaper} />
+      <PageIntro title={category[lang]} icon={Newspaper} />
       <ArticleCollection lang={lang} category={slug} onOpen={(articleSlug) => setPage("article:" + articleSlug)} />
     </main>
   );
@@ -506,7 +489,7 @@ function VideosInline({ videos, lang }) {
 }
 
 function VideosListingPage({ lang, setPage }) {
-  return <main className="inner-page container"><PageIntro eyebrow={lang === "ar" ? "مكتبة الفيديو" : "VIDÉOS"} title={lang === "ar" ? "الفيديوهات" : "Vidéos"} description={lang === "ar" ? "مشاهدة الفيديوهات والتغطيات المرتبطة بمواد التوفيق ميديا المنشورة." : "Retrouvez les vidéos associées aux publications de Tawfiq Media."} icon={Play} /><VideosPage lang={lang} onOpen={(slug) => setPage("article:" + slug)} /></main>;
+  return <main className="inner-page container"><PageIntro title={lang === "ar" ? "الفيديوهات" : "Vidéos"} icon={Play} /><VideosPage lang={lang} onOpen={(slug) => setPage("article:" + slug)} /></main>;
 }
 
 function TeamPage({ lang, copy }) {
@@ -522,7 +505,7 @@ function TeamPage({ lang, copy }) {
   }, [lang]);
   return (
     <main className="inner-page container">
-      <PageIntro eyebrow={copy.team} title={copy.teamTitle} description={copy.teamText} icon={Users} />
+      <PageIntro title={copy.teamTitle} icon={Users} />
       {status === "loading" && <div className="feed-status">{lang === "ar" ? "جارٍ تحميل أعضاء الطاقم…" : "Chargement de l’équipe…"}</div>}
       {status === "error" && <EmptyState lang={lang} title={copy.teamError} icon={AlertCircle} />}
       {status === "ready" && !members.length && <EmptyState lang={lang} title={copy.teamEmpty} icon={Users} />}
@@ -541,8 +524,8 @@ function TeamPage({ lang, copy }) {
 function AboutPage({ lang, copy }) {
   return (
     <main className="inner-page container">
-      <PageIntro eyebrow={copy.aboutEyebrow} title={copy.aboutTitle} description={copy.aboutText} icon={BookOpen} />
-      <div className="about-panel"><div className="about-panel-symbol"><BookOpen size={32} /></div><p>{copy.aboutNote}</p><div className="about-languages"><span>العربية</span><span>Français</span></div></div>
+      <PageIntro title={copy.aboutTitle} description={copy.aboutText} icon={BookOpen} />
+      <div className="about-panel"><div className="about-panel-symbol"><BookOpen size={32} /></div><div className="about-languages"><span>العربية</span><span>Français</span></div></div>
       <div className="about-categories">{CATEGORIES.map((cat) => <span key={cat.slug}>{cat[lang]}</span>)}</div>
     </main>
   );
@@ -551,7 +534,7 @@ function AboutPage({ lang, copy }) {
 function ContactPage({ lang, copy }) {
   return (
     <main className="inner-page container">
-      <PageIntro eyebrow={lang === "ar" ? "قنوات التواصل" : "NOS COORDONNÉES"} title={copy.contactHeading} description={copy.contactText} icon={MessageCircle} />
+      <PageIntro title={copy.contactHeading} description={copy.contactText} icon={MessageCircle} />
       <div className="contact-grid">
         <a className="contact-card" href={BRAND.facebook} target="_blank" rel="noreferrer"><span className="contact-icon"><Facebook /></span><strong>{copy.facebook}</strong><span className="contact-detail">Facebook · Tawfiq Media</span><ArrowUpLeft size={18} className="contact-arrow" /></a>
         <a className="contact-card" href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer"><span className="contact-icon"><MessageCircle /></span><strong>{copy.whatsapp}</strong><span className="contact-detail" dir="ltr">{BRAND.phone}</span><ArrowUpLeft size={18} className="contact-arrow" /></a>
@@ -594,8 +577,7 @@ function Header({ lang, setLang, page, setPage, copy }) {
   return (
     <header className="site-header">
       <div className="topline"><div className="container topline-inner">
-        <span className="topline-note"><span className="live-dot" /> {copy.editorial}</span>
-        <div className="topline-actions">
+Topline description        <div className="topline-actions">
           <a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook size={15} /></a>
           <a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={15} /></a>
           <button className="language-button" onClick={() => setLang(rtl ? "fr" : "ar")}><Globe2 size={15} /> {copy.language}</button>
@@ -662,7 +644,7 @@ function Footer({ lang, copy, setPage }) {
   return (
     <footer className="site-footer">
       <div className="container footer-main">
-        <div className="footer-brand"><BrandMark inverse /><p>{copy.footerText}</p><div className="footer-socials"><a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook /></a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle /></a></div></div>
+        <div className="footer-brand"><BrandMark inverse /><div className="footer-socials"><a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook /></a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle /></a></div></div>
         <div className="footer-links"><h3>{rtl ? "روابط الموقع" : "Navigation"}</h3>{NAVIGATION.map((item) => <button key={item.id} onClick={() => navigate(item.id)}>{item[lang]}</button>)}</div>
         <div className="footer-contact"><h3>{copy.contact}</h3><a href={BRAND.facebook} target="_blank" rel="noreferrer"><Facebook size={16} /> Facebook</a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer"><MessageCircle size={16} /> WhatsApp</a><a href={"tel:" + BRAND.phoneInternational}><Phone size={16} /> <span dir="ltr">{BRAND.phone}</span></a></div>
       </div>
