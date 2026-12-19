@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { SignIn, UserButton, useAuth, useUser } from "@clerk/react";
 import { ArrowLeft, CheckCircle2, CircleAlert, Copy, LoaderCircle, ShieldCheck, Newspaper, Image as ImageIcon, Video, Users } from "lucide-react";
 import ArticlesManager from "./ArticlesManager.jsx";
+import { MediaManager, VideosManager, TeamManager } from "./AdminModules.jsx";
 import "./admin.css";
 
 const API_BASE = (import.meta.env.VITE_TAWFIQ_API_URL || "https://tawfiq-media-api.tawfiq-media-news.workers.dev").replace(/\/$/, "");
@@ -218,14 +219,27 @@ function AdminPortalContent() {
     );
   }
 
-  if (activeModule === "articles") {
+  if (activeModule !== "home") {
+    const goBack = () => setActiveModule("home");
     return (
       <main className="admin-dashboard" dir="rtl">
         <header className="admin-dashboard-header">
-          <a href="/" className="admin-dashboard-brand"><span className="admin-brand-mark">ت</span><span><strong>التوفيق ميديا</strong><small>لوحة الإدارة والتحرير</small></span></a>
-          <div className="admin-account"><UserButton /></div>
+          <a href="/" className="admin-dashboard-brand">
+            <span className="admin-brand-mark">ت</span>
+            <span><strong>التوفيق ميديا</strong><small>لوحة الإدارة والتحرير</small></span>
+          </a>
+          <div className="admin-account">
+            <div className="admin-account-copy">
+              <strong>{staffUser.display_name}</strong>
+              <small>{roles.map((role) => ROLE_LABELS[role] || role).join(" · ")}</small>
+            </div>
+            <UserButton />
+          </div>
         </header>
-        <ArticlesManager getToken={getToken} onBack={() => setActiveModule("home")} />
+        {activeModule === "articles" && <ArticlesManager getToken={getToken} roles={roles} onBack={goBack} />}
+        {activeModule === "media" && <MediaManager getToken={getToken} roles={roles} onBack={goBack} />}
+        {activeModule === "videos" && <VideosManager getToken={getToken} onBack={goBack} />}
+        {activeModule === "team" && <TeamManager getToken={getToken} currentUserId={staffUser.id} onBack={goBack} />}
       </main>
     );
   }
@@ -254,11 +268,25 @@ function AdminPortalContent() {
         </div>
         <div className="admin-module-grid">
           <button type="button" className="admin-module-card admin-module-card--active" onClick={() => setActiveModule("articles")}>
-            <span className="admin-module-icon"><Newspaper size={22}/></span><strong>الأخبار</strong><span>إنشاء الأخبار وتحريرها ونشرها</span><small>متاح الآن <ArrowLeft size={13}/></small>
+            <span className="admin-module-icon"><Newspaper size={22}/></span>
+            <strong>الأخبار</strong><span>إنشاء الأخبار وتحريرها ونشرها</span>
+            <small>فتح إدارة الأخبار <ArrowLeft size={13}/></small>
           </button>
-          <article className="admin-module-card"><span className="admin-module-icon"><ImageIcon size={22}/></span><strong>مكتبة الوسائط</strong><span>إدارة الصور والملفات الصحفية</span><small>قيد التجهيز</small></article>
-          <article className="admin-module-card"><span className="admin-module-icon"><Video size={22}/></span><strong>الفيديوهات</strong><span>إضافة روابط الفيديو الخارجية</span><small>قيد التجهيز</small></article>
-          <article className="admin-module-card"><span className="admin-module-icon"><Users size={22}/></span><strong>فريق التحرير</strong><span>المستخدمون والأدوار والصلاحيات</span><small>قيد التجهيز</small></article>
+          <button type="button" className="admin-module-card admin-module-card--active" onClick={() => setActiveModule("media")} disabled={!roles.some((role) => ["super_admin","admin","media_manager"].includes(role))}>
+            <span className="admin-module-icon"><ImageIcon size={22}/></span>
+            <strong>مكتبة الوسائط</strong><span>رفع الصور وإدارة الملفات الصحفية في R2</span>
+            <small>{roles.some((role) => ["super_admin","admin","media_manager"].includes(role)) ? "فتح مكتبة الوسائط" : "تتطلب صلاحية مسؤول الوسائط"} <ArrowLeft size={13}/></small>
+          </button>
+          <button type="button" className="admin-module-card admin-module-card--active" onClick={() => setActiveModule("videos")} disabled={!roles.some((role) => ["super_admin","admin","chief_editor","editor","journalist"].includes(role))}>
+            <span className="admin-module-icon"><Video size={22}/></span>
+            <strong>الفيديوهات</strong><span>ربط YouTube وFacebook وVimeo بالأخبار</span>
+            <small>فتح إدارة الفيديوهات <ArrowLeft size={13}/></small>
+          </button>
+          <button type="button" className="admin-module-card admin-module-card--active" onClick={() => setActiveModule("team")} disabled={!roles.includes("super_admin")}>
+            <span className="admin-module-icon"><Users size={22}/></span>
+            <strong>فريق التحرير</strong><span>إدارة أعضاء الفريق والأدوار والصلاحيات</span>
+            <small>{roles.includes("super_admin") ? "فتح إدارة الفريق" : "للمدير العام فقط"} <ArrowLeft size={13}/></small>
+          </button>
         </div>
         <button className="admin-secondary-button" onClick={() => signOut()}>تسجيل الخروج</button>
       </section>
