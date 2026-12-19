@@ -282,6 +282,39 @@ function safeFacebookPostUrl(value) {
   }
 }
 
+
+async function copyFacebookCoverImage(env, imageUrl, postId) {
+  let parsed;
+  try { parsed = new URL(imageUrl); } catch { return null; }
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol !== "https:" || !(host === "fbcdn.net" || host.endsWith(".fbcdn.net"))) {
+    return null;
+  }
+  const response = await fetch(parsed.toString(), { headers: { Accept: "image/*" } });
+  if (!response.ok) return null;
+  const contentType = (response.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  const extension = safeFileExtension(contentType);
+  if (!extension) return null;
+  const declaredLength = Number(response.headers.get("Content-Length") || 0);
+  if (declaredLength > 12 * 1024 * 1024) return null;
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length <= 0 || bytes.length > 12 * 1024 * 1024 || !hasValidImageSignature(contentType, bytes)) {
+    return null;
+  }
+  const id = crypto.randomUUID();
+  const objectKey = "editorial/facebook-" + id + "." + extension;
+  await env.MEDIA_BUCKET.put(objectKey, bytes, {
+    httpMetadata: { contentType }
+  });
+  return {
+    id,
+    objectKey,
+    contentType,
+    sizeBytes: bytes.length,
+    originalName: "facebook-" + cleanString(postId, 80) + "." + extension
+  };
+}
+
 async function importFacebookPost(env, pageId, postId, pageAccessToken) {
   const reservation = await env.DB.prepare(
     "INSERT OR IGNORE INTO social_imports (id, platform, page_id, external_post_id, status) VALUES (?, 'facebook', ?, ?, 'processing')"
@@ -298,12 +331,13 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
     if ((retry.meta?.changes || 0) === 0) return { imported: false, reason: "already_processing" };
   }
 
+  let uploadedCoverObjectKey = null;
   try {
     const version = cleanString(env.META_GRAPH_VERSION || "v27.0", 20);
     const graphUrl = new URL("https://graph.facebook.com/" + version + "/" + encodeURIComponent(postId));
     graphUrl.searchParams.set(
       "fields",
-      "id,message,created_time,permalink_url,is_published,attachments{media_type,type,url}"
+      "id,message,created_time,permalink_url,is_published,full_picture,attachments{media_type,type,url}"
     );
     graphUrl.searchParams.set("access_token", pageAccessToken);
     const graphResponse = await fetch(graphUrl.toString(), {
@@ -333,11 +367,21 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
     const publishedAt = post.created_time && Number.isFinite(Date.parse(post.created_time))
       ? new Date(post.created_time).toISOString().slice(0, 19).replace("T", " ")
       : new Date().toISOString().slice(0, 19).replace("T", " ");
+    let coverMedia = null;
+    if (post.full_picture) {
+      try {
+        coverMedia = await copyFacebookCoverImage(env, post.full_picture, postId);
+        uploadedCoverObjectKey = coverMedia?.objectKey || null;
+      } catch {
+        coverMedia = null;
+        uploadedCoverObjectKey = null;
+      }
+    }
 
     const statements = [
       env.DB.prepare(
-        "INSERT INTO articles (id, slug, status, is_breaking, is_featured, published_at) VALUES (?, ?, 'published', 0, 0, ?)"
-      ).bind(articleId, slug, publishedAt),
+        "INSERT INTO articles (id, slug, status, is_breaking, is_featured, published_at, cover_media_id) VALUES (?, ?, 'published', 0, 0, ?, ?)"
+      ).bind(articleId, slug, publishedAt, coverMedia?.id || null),
       env.DB.prepare(
         "INSERT INTO article_translations (article_id, language, title, excerpt, body) VALUES (?, 'ar', ?, ?, ?)"
       ).bind(articleId, title, excerpt, bodyParts.join("\n\n")),
@@ -348,6 +392,14 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
         "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (NULL, 'facebook_post_imported', 'article', ?, ?)"
       ).bind(articleId, JSON.stringify({ pageId, postId, source: postUrl || null }))
     ];
+
+    if (coverMedia) {
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO media (id, object_key, original_name, content_type, size_bytes, alt_ar, alt_fr) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind(coverMedia.id, coverMedia.objectKey, coverMedia.originalName, coverMedia.contentType, coverMedia.sizeBytes, title, title)
+      );
+    }
 
     const attachments = post.attachments?.data || [];
     const hasVideo = attachments.some((attachment) =>
@@ -363,6 +415,9 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
     await env.DB.batch(statements);
     return { imported: true, articleId };
   } catch (error) {
+    if (uploadedCoverObjectKey) {
+      await env.MEDIA_BUCKET.delete(uploadedCoverObjectKey).catch(() => {});
+    }
     await env.DB.prepare(
       "UPDATE social_imports SET status='failed', error_code='facebook_import_failed', updated_at=CURRENT_TIMESTAMP WHERE platform='facebook' AND external_post_id=?"
     ).bind(postId).run().catch(() => {});
