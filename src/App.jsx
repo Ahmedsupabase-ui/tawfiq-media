@@ -268,6 +268,7 @@ function ArticleFeed({ lang, copy, categorySlug = null, title, text, tag, Icon, 
             <time>{formatPublicDate(selected.published_at, lang)}</time>
           </div>
           <h1>{selected.title}</h1>
+          {selected.cover_image_url && <img className="public-article-detail-image" src={selected.cover_image_url} alt={selected.title} loading="eager" />}
           {selected.excerpt && <p className="public-article-excerpt">{selected.excerpt}</p>}
           <div className="public-article-body" dir={selected.content_language === "fr" ? "ltr" : "rtl"}>
             {(selected.body || "").split(/\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
@@ -294,6 +295,7 @@ function ArticleFeed({ lang, copy, categorySlug = null, title, text, tag, Icon, 
         <section className="public-article-grid" aria-label={title}>
           {articles.map((article) => (
             <article className="public-article-card" key={article.id}>
+              {article.cover_image_url && <img className="public-article-image" src={article.cover_image_url} alt={article.title} loading="lazy" />}
               <div className="public-article-meta">
                 {article.is_breaking ? <span className="public-breaking">{rtl ? "عاجل" : "URGENT"}</span> : null}
                 <span>{rtl ? article.category_ar : article.category_fr}</span>
