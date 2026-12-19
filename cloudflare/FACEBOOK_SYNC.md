@@ -48,6 +48,7 @@ The callback verifies Meta's `X-Hub-Signature-256` header using the encrypted Ap
 
 - Newly added Page posts are imported as published Arabic articles.
 - Posts with no text use a generated fallback title and message.
+- The first accessible Facebook image is copied to R2 as the article cover after checking its host, MIME type, signature, and size.
 - Standard Facebook video posts are linked as external videos. Reels are not guaranteed: Meta documents that the Page Post endpoint does not return Reels, which require the Page VideoReels edge.
 - Facebook image attachments are not copied into R2 in this version.
 - Edits, deletes, reactions and comments are not synchronized in this first version.
