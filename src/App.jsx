@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, ArrowUpLeft, BookOpen, Check, Clapperboard, Copy,
-  Facebook, FileText, Globe2, Menu, MessageCircle, Newspaper, Phone,
+  ArrowLeft, ArrowRight, ArrowUpLeft, BookOpen, Clapperboard, Copy,
+  Facebook, FileText, Menu, MessageCircle, Newspaper, Phone,
   Play, Radio, Search, Users, UserRound, X, Clock, AlertCircle
 } from "lucide-react";
 import { BRAND, CATEGORIES, COPY, NAVIGATION } from "./data/site.js";
@@ -362,11 +362,10 @@ Hero brand microcopy              </div>
 }
 
 function ListingPage({ lang, copy, page, setPage }) {
-  const rtl = lang === "ar";
   const detail = {
-    news: { title: copy.news, text: copy.latestText, icon: Newspaper, tag: rtl ? "المستجدات" : "ACTUALITÉS", category: null },
-    reports: { title: copy.reports, text: copy.reportsText, icon: FileText, tag: rtl ? "ملفات صحفية" : "DOSSIERS", category: "investigations" },
-    programs: { title: copy.programs, text: copy.programsText, icon: Clapperboard, tag: rtl ? "برامج وحوارات" : "ÉMISSIONS", category: "programs" }
+    news: { title: copy.news, icon: Newspaper, category: null },
+    reports: { title: copy.reports, icon: FileText, category: "investigations" },
+    programs: { title: copy.programs, icon: Clapperboard, category: "programs" }
   }[page];
   const Icon = detail.icon;
   return (
@@ -525,8 +524,6 @@ function AboutPage({ lang, copy }) {
   return (
     <main className="inner-page container">
       <PageIntro title={copy.aboutTitle} description={copy.aboutText} icon={BookOpen} />
-      <div className="about-panel"><div className="about-panel-symbol"><BookOpen size={32} /></div><div className="about-languages"><span>العربية</span><span>Français</span></div></div>
-      <div className="about-categories">{CATEGORIES.map((cat) => <span key={cat.slug}>{cat[lang]}</span>)}</div>
     </main>
   );
 }
@@ -586,7 +583,6 @@ Topline description        <div className="topline-actions">
       <div className="container masthead">
         <button className="mobile-menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? copy.close : copy.open} aria-expanded={menuOpen} aria-controls="site-navigation">{menuOpen ? <X /> : <Menu />}</button>
         <button className="brand-button" onClick={() => navigate("home")} aria-label="Tawfiq Media home"><BrandMark /></button>
-        <div className="masthead-center"><span>{rtl ? "منصة إعلامية" : "MÉDIA & INFORMATION"}</span><span className="masthead-rule" /><span>{rtl ? "الأخبار · التقارير · البرامج" : "ACTUALITÉS · REPORTAGES · ÉMISSIONS"}</span></div>
         <button className="search-button" onClick={() => setSearchOpen(!searchOpen)} aria-label={rtl ? "بحث" : "Recherche"} aria-expanded={searchOpen} aria-controls="site-search">{searchOpen ? <X /> : <Search />}</button>
       </div>
       {searchOpen && (
@@ -648,7 +644,7 @@ function Footer({ lang, copy, setPage }) {
         <div className="footer-links"><h3>{rtl ? "روابط الموقع" : "Navigation"}</h3>{NAVIGATION.map((item) => <button key={item.id} onClick={() => navigate(item.id)}>{item[lang]}</button>)}</div>
         <div className="footer-contact"><h3>{copy.contact}</h3><a href={BRAND.facebook} target="_blank" rel="noreferrer"><Facebook size={16} /> Facebook</a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer"><MessageCircle size={16} /> WhatsApp</a><a href={"tel:" + BRAND.phoneInternational}><Phone size={16} /> <span dir="ltr">{BRAND.phone}</span></a></div>
       </div>
-      <div className="container footer-bottom"><span>© {new Date().getFullYear()} TAWFIQ MEDIA. {copy.rights}.</span><span>{rtl ? "العربية · الفرنسية" : "ARABE · FRANÇAIS"}</span></div>
+      <div className="container footer-bottom"><span>© {new Date().getFullYear()} TAWFIQ MEDIA. {copy.rights}.</span></div>
     </footer>
   );
 }
