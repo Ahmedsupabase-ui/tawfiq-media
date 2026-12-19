@@ -531,9 +531,9 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7774ff; outline-offs
   height: 78px;
 }
 .brand-lockup--compact .brand-image {
-  width: min(138px, 34vw);
+  width: min(118px, 32vw);
   height: auto;
-  max-height: 138px;
+  max-height: 118px;
   aspect-ratio: 1 / 1;
   object-fit: contain;
 }
@@ -560,8 +560,8 @@ button:focus-visible, a:focus-visible { outline: 3px solid #7774ff; outline-offs
     height: 70px;
   }
   .brand-lockup--compact .brand-image {
-    width: min(116px, 34vw);
-    max-height: 116px;
+    width: min(96px, 30vw);
+    max-height: 96px;
     height: auto;
   }
 }
