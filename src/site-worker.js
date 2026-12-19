@@ -1,7 +1,9 @@
 const ORIGIN = "https://raw.githubusercontent.com/Ahmedsupabase-ui/tawfiq-media/gh-pages";
+
 const MIME_TYPES = {
   html: "text/html; charset=utf-8",
   js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
   css: "text/css; charset=utf-8",
   svg: "image/svg+xml",
   webp: "image/webp",
@@ -16,59 +18,64 @@ const MIME_TYPES = {
 };
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request) {
     if (request.method !== "GET" && request.method !== "HEAD") {
-      return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
+      return new Response("Method not allowed", {
+        status: 405,
+        headers: { Allow: "GET, HEAD" }
+      });
     }
 
-    const url = new URL(request.url);
-    const path = url.pathname || "/";
-    if (path.startsWith("/api/") || path.includes("..")) {
+    const incoming = new URL(request.url);
+    const path = incoming.pathname || "/";
+    if (path.includes("..") || path.startsWith("/api/")) {
       return new Response("Not found", { status: 404 });
     }
 
     const assetPath = /\.[a-z0-9]+$/i.test(path) ? path : "/index.html";
     const extension = assetPath.split(".").pop().toLowerCase();
-    const cacheUrl = new URL(assetPath, "https://tawfiq-media-cache.invalid");
-    const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
-    const cache = caches.default;
-    let response = await cache.match(cacheKey);
+    const originUrl = ORIGIN + assetPath;
 
-    if (!response) {
-      const originUrl = ORIGIN + assetPath;
-      const originResponse = await fetch(originUrl, {
+    try {
+      const upstream = await fetch(originUrl, {
         method: request.method,
-        headers: { Accept: "*/*" },
-        cf: { cacheTtl: assetPath.startsWith("/assets/") ? 31536000 : 60, cacheEverything: true }
+        headers: { Accept: "*/*" }
       });
-      if (!originResponse.ok) {
-        return new Response(originResponse.status === 404 ? "Not found" : "Site temporarily unavailable", {
-          status: originResponse.status === 404 ? 404 : 502,
-          headers: { "Cache-Control": "no-store", "Retry-After": "60" }
-        });
+
+      if (!upstream.ok) {
+        return new Response(
+          upstream.status === 404 ? "Not found" : "Site temporarily unavailable",
+          {
+            status: upstream.status === 404 ? 404 : 502,
+            headers: {
+              "Cache-Control": "no-store",
+              "X-Tawfiq-Origin-Status": String(upstream.status)
+            }
+          }
+        );
       }
 
-      const headers = new Headers(originResponse.headers);
+      const headers = new Headers(upstream.headers);
       headers.set("Content-Type", MIME_TYPES[extension] || "application/octet-stream");
       headers.set("X-Content-Type-Options", "nosniff");
       headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
       headers.set("Cache-Control", assetPath.startsWith("/assets/")
-        ? "public, max-age=31536000, immutable"
+        ? "public, max-age=3600"
         : "public, max-age=60");
-      response = new Response(request.method === "HEAD" ? null : originResponse.body, {
+      headers.set("X-Tawfiq-Site", "github-static-origin");
+
+      return new Response(request.method === "HEAD" ? null : upstream.body, {
         status: 200,
         headers
       });
-      if (request.method === "GET") ctx.waitUntil(cache.put(cacheKey, response.clone()));
+    } catch (error) {
+      return new Response("Site origin fetch failed", {
+        status: 502,
+        headers: {
+          "Cache-Control": "no-store",
+          "X-Tawfiq-Worker-Error": String(error?.name || "Error")
+        }
+      });
     }
-
-    const headers = new Headers(response.headers);
-    headers.set("Content-Type", MIME_TYPES[extension] || "application/octet-stream");
-    headers.set("X-Content-Type-Options", "nosniff");
-    headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-    return new Response(request.method === "HEAD" ? null : response.body, {
-      status: response.status,
-      headers
-    });
   }
 };
