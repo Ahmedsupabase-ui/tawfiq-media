@@ -22,7 +22,7 @@ export const TEAM = [
   { roleAr: "رئيس الموقع", roleFr: "Directeur du site", name: "سيدي سالم المصطفى" },
   { roleAr: "مدير التقارير الصحفية", roleFr: "Directeur des reportages", name: "البدوي ولد محمد ولد ديدي" },
   { roleAr: "مدير التحرير", roleFr: "Directeur de la rédaction", name: "المختار سيدي محمود" },
-  { roleAr: "مدير المحتوى الإعلامي", roleFr: "Directeur du contenu médiatique", name: "محمذّن الشيخ ياتمه" },
+  { roleAr: "مدير المحتوى الإعلامي", roleFr: "Directeur du contenu médiatique", name: "محمذن الشيخ ياتمه" },
   { roleAr: "مدير الإخراج والمونتاج", roleFr: "Directeur de réalisation et montage", name: "يركيت ولد سالم" },
   { roleAr: "مصور فوتوغرافي", roleFr: "Photographe", name: "ناه ولد أمبيريك" },
   { roleAr: "مصور فيديو", roleFr: "Vidéaste", name: "أحمدو ولد عبدالله" },
