@@ -1,0 +1,17 @@
+import {useEffect,useMemo,useState} from "react";
+import {Activity,Eye,FileText,TrendingUp,RefreshCw,BarChart3,AlertCircle} from "lucide-react";
+const API="https://api.tawfiq-media.net";
+async function request(path){const r=await fetch(API+path,{credentials:"include",headers:{Accept:"application/json"}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"request_failed");return d;}
+function label(path){if(path==="/")return "الصفحة الرئيسية";if(path.startsWith("/article/"))return "مقال: "+decodeURIComponent(path.slice(9));if(path.startsWith("/category/"))return "قسم: "+decodeURIComponent(path.slice(9));return ({"/news":"الأخبار","/reports":"التقارير","/programs":"البرامج","/videos":"الفيديوهات","/team":"الطاقم","/about":"من نحن","/contact":"التواصل"})[path]||path;}
+export default function AnalyticsPanel(){
+ const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState("");
+ async function load(){setLoading(true);setError("");try{setData(await request("/api/admin/analytics/overview"));}catch{setError("تعذر تحميل الإحصائيات. تحقق من صلاحيات الحساب.");}finally{setLoading(false);}}
+ useEffect(()=>{load();},[]);
+ const max=useMemo(()=>Math.max(1,...(data?.daily||[]).map(x=>Number(x.views||0))),[data]);
+ return <div className="analytics-panel"><div className="analytics-heading"><div><span className="cms-eyebrow">تحليلات الموقع</span><h2>أداء المحتوى خلال آخر 30 يومًا</h2><p>إحصاءات مجمعة لا تحفظ عناوين IP أو بيانات تعريف الزوار.</p></div><button className="cms-ghost-button" onClick={load} disabled={loading}><RefreshCw size={15}/> تحديث</button></div>
+ {error&&<div className="ads-feedback is-error"><AlertCircle size={17}/>{error}</div>}{loading?<div className="cms-empty">جارٍ تحميل الإحصائيات…</div>:data&&<>
+ <div className="analytics-stats"><article><span><Eye size={18}/> إجمالي مشاهدات الصفحات</span><strong>{Number(data.summary?.totalViews||0).toLocaleString("ar-MR")}</strong><small>آخر 30 يومًا</small></article><article><span><Activity size={18}/> مشاهدات اليوم</span><strong>{Number(data.summary?.todayViews||0).toLocaleString("ar-MR")}</strong><small>التوقيت المرجعي للخادم</small></article><article><span><FileText size={18}/> الصفحات المقروءة</span><strong>{Number(data.summary?.pagesViewed||0).toLocaleString("ar-MR")}</strong><small>مسارات مختلفة</small></article></div>
+ <div className="analytics-grid"><section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">الحركة اليومية</span><h2>مشاهدات كل يوم</h2></div><BarChart3 size={20}/></div>{!data.daily?.length?<div className="cms-empty">ستظهر الإحصائيات بعد استقبال زيارات الموقع.</div>:<div className="analytics-bars">{data.daily.map(x=><div className="analytics-bar-row" key={x.view_date}><span>{x.view_date}</span><div><i style={{width:Math.max(2,Number(x.views||0)/max*100)+"%"}}/></div><strong>{Number(x.views||0).toLocaleString("ar-MR")}</strong></div>)}</div>}</section>
+ <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">الأكثر زيارة</span><h2>الصفحات الأعلى مشاهدة</h2></div><TrendingUp size={20}/></div>{!data.topPages?.length?<div className="cms-empty">لا توجد بيانات كافية بعد.</div>:<div className="analytics-top-pages">{data.topPages.map((x,i)=><div key={x.page_path}><span>{i+1}</span><strong>{label(x.page_path)}</strong><small>{Number(x.views||0).toLocaleString("ar-MR")} مشاهدة</small></div>)}</div>}</section></div>
+ </>}</div>;
+}
