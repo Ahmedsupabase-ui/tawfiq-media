@@ -1,18 +1,22 @@
-let jwksCache = { expiresAt: 0, keys: [] };
+const SESSION_COOKIE = "__Host-tm_session";
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
+const PASSWORD_ITERATIONS = 210000;
 
-function json(data, status = 200, origin = null) {
-  const headers = {
+function json(data, status = 200, origin = null, extraHeaders = {}) {
+  const headers = new Headers({
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Vary": "Origin"
-  };
+  });
   if (origin) {
-    headers["Access-Control-Allow-Origin"] = origin;
-    headers["Access-Control-Allow-Methods"] = "GET,OPTIONS";
-    headers["Access-Control-Allow-Headers"] = "Authorization,Content-Type";
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
+    headers.set("Access-Control-Allow-Headers", "Content-Type");
+    headers.set("Access-Control-Allow-Credentials", "true");
   }
+  for (const [key, value] of Object.entries(extraHeaders)) headers.set(key, value);
   return new Response(JSON.stringify(data), { status, headers });
 }
 
@@ -21,12 +25,16 @@ function allowedOrigin(value) {
     const url = new URL(value);
     if (url.origin === "http://localhost:3000" || url.origin === "http://localhost:5173") return true;
     if (url.protocol !== "https:") return false;
-    return url.hostname === "tawfiq-media.net"
-      || url.hostname.endsWith(".tawfiq-media.net")
-      || url.hostname.endsWith(".vercel.app");
+    return url.hostname === "tawfiq-media.net" || url.hostname === "www.tawfiq-media.net";
   } catch {
     return false;
   }
+}
+
+function encodeBase64Url(value) {
+  let binary = "";
+  for (const byte of value) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
 function decodeBase64Url(value) {
@@ -35,56 +43,54 @@ function decodeBase64Url(value) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-function decodeJsonPart(value) {
-  return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
+function randomBase64Url(byteLength = 32) {
+  return encodeBase64Url(crypto.getRandomValues(new Uint8Array(byteLength)));
 }
 
-async function getJwks(issuer) {
-  if (jwksCache.expiresAt > Date.now() && jwksCache.keys.length) return jwksCache.keys;
-  const response = await fetch(`${issuer.replace(/\/$/, "")}/.well-known/jwks.json`, {
-    headers: { Accept: "application/json" }
-  });
-  if (!response.ok) throw new Error("jwks_unavailable");
-  const payload = await response.json();
-  if (!Array.isArray(payload.keys) || payload.keys.length === 0) throw new Error("jwks_invalid");
-  jwksCache = { keys: payload.keys, expiresAt: Date.now() + 6 * 60 * 60 * 1000 };
-  return jwksCache.keys;
+async function sha256(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return encodeBase64Url(new Uint8Array(digest));
 }
 
-async function verifySession(request, env) {
-  if (!env.CLERK_ISSUER) throw new Error("auth_not_configured");
-  const authorization = request.headers.get("Authorization") || "";
-  if (!authorization.startsWith("Bearer ")) return null;
-  const parts = authorization.slice(7).trim().split(".");
-  if (parts.length !== 3) return null;
+async function derivePassword(password, salt) {
+  const material = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2",
+    hash: "SHA-256",
+    salt: decodeBase64Url(salt),
+    iterations: PASSWORD_ITERATIONS
+  }, material, 256);
+  return encodeBase64Url(new Uint8Array(bits));
+}
 
-  const header = decodeJsonPart(parts[0]);
-  const claims = decodeJsonPart(parts[1]);
-  const issuer = env.CLERK_ISSUER.replace(/\/$/, "");
-  const now = Math.floor(Date.now() / 1000);
-  if (header.alg !== "RS256" || !header.kid || claims.iss !== issuer) return null;
-  if (typeof claims.exp !== "number" || claims.exp <= now) return null;
-  if (typeof claims.nbf === "number" && claims.nbf > now + 10) return null;
-  if (claims.azp && !allowedOrigin(claims.azp)) return null;
+function safeEqual(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
+  let mismatch = 0;
+  for (let index = 0; index < left.length; index += 1) mismatch |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  return mismatch === 0;
+}
 
-  const keys = await getJwks(issuer);
-  const jwk = keys.find((key) => key.kid === header.kid && key.kty === "RSA");
-  if (!jwk) {
-    jwksCache.expiresAt = 0;
-    return null;
+function readSessionCookie(request) {
+  const cookieHeader = request.headers.get("Cookie") || "";
+  for (const part of cookieHeader.split(";")) {
+    const item = part.trim();
+    if (item.startsWith(SESSION_COOKIE + "=")) return item.slice(SESSION_COOKIE.length + 1);
   }
-  const publicKey = await crypto.subtle.importKey(
-    "jwk", jwk,
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false, ["verify"]
-  );
-  const valid = await crypto.subtle.verify(
-    "RSASSA-PKCS1-v1_5",
-    publicKey,
-    decodeBase64Url(parts[2]),
-    new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
-  );
-  return valid ? claims : null;
+  return "";
+}
+
+function sessionCookie(token) {
+  return SESSION_COOKIE + "=" + token + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + SESSION_TTL_SECONDS;
+}
+
+function clearSessionCookie() {
+  return SESSION_COOKIE + "=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
 }
 
 async function getUserRoles(db, userId) {
@@ -94,26 +100,49 @@ async function getUserRoles(db, userId) {
   return (result.results || []).map((row) => row.code);
 }
 
+async function verifySession(request, env) {
+  const token = readSessionCookie(request);
+  if (!token || token.length < 32 || token.length > 200) return null;
+  const tokenHash = await sha256(token);
+  const row = await env.DB.prepare(
+    "SELECT s.token_hash, u.id, u.email, u.display_name, u.status, u.must_change_password " +
+    "FROM auth_sessions s JOIN users u ON u.id = s.user_id " +
+    "WHERE s.token_hash = ? AND s.expires_at > CURRENT_TIMESTAMP LIMIT 1"
+  ).bind(tokenHash).first();
+  if (!row || row.status !== "active") return null;
+  const roles = await getUserRoles(env.DB, row.id);
+  return {
+    user: { id: row.id, email: row.email, display_name: row.display_name, status: row.status },
+    roles,
+    mustChangePassword: row.must_change_password === 1,
+    tokenHash
+  };
+}
+
 async function authenticateRoles(request, env, allowedRoles) {
-  let claims;
-  try { claims = await verifySession(request, env); }
+  let session;
+  try { session = await verifySession(request, env); }
   catch { return { error: "authentication_unavailable", status: 503 }; }
-  if (!claims) return { error: "unauthorized", status: 401 };
-  const user = await env.DB.prepare(
-    "SELECT id, email, display_name, status FROM users WHERE auth_provider_id = ? LIMIT 1"
-  ).bind(claims.sub).first();
-  if (!user || user.status !== "active") return { error: "staff_access_required", status: 403 };
-  const roles = await getUserRoles(env.DB, user.id);
-  if (!roles.some((role) => allowedRoles.includes(role))) {
+  if (!session) return { error: "unauthorized", status: 401 };
+  if (!session.roles.some((role) => allowedRoles.includes(role))) {
     return { error: "editorial_permission_required", status: 403 };
   }
-  return { claims, user, roles };
+  return { claims: { sub: session.user.id }, user: session.user, roles: session.roles, session };
 }
 
 async function authenticateStaff(request, env) {
   return authenticateRoles(request, env, [
     "super_admin", "admin", "chief_editor", "editor", "journalist"
   ]);
+}
+
+function validNewPassword(value) {
+  return typeof value === "string" && value.length >= 12 && value.length <= 128;
+}
+
+function trustedAuthRequest(request, corsOrigin) {
+  return Boolean(corsOrigin && request.headers.get("Origin") === corsOrigin &&
+    /^application\/json\b/i.test(request.headers.get("Content-Type") || ""));
 }
 
 function videoProviderFromUrl(value) {
@@ -507,7 +536,8 @@ export default {
         headers: {
           "Access-Control-Allow-Origin": corsOrigin,
           "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
-          "Access-Control-Allow-Headers": "Authorization,Content-Type",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Credentials": "true",
           "Access-Control-Max-Age": "86400",
           Vary: "Origin"
         }
@@ -721,7 +751,7 @@ export default {
           service: "tawfiq-media-api",
           database: "connected",
           mediaStorage: "configured",
-          authentication: env.CLERK_ISSUER ? "configured" : "awaiting_clerk_setup",
+          authentication: "cloudflare_d1_sessions",
           timestamp: new Date().toISOString()
         }, 200, corsOrigin);
       } catch {
@@ -736,26 +766,114 @@ export default {
       return json({ initialized: result?.setting_value === "true" }, 200, corsOrigin);
     }
 
-    if (url.pathname === "/api/auth/me" && request.method === "GET") {
-      let claims;
-      try {
-        claims = await verifySession(request, env);
-      } catch (error) {
-        return json({
-          error: error.message === "auth_not_configured" ? "auth_not_configured" : "authentication_unavailable"
-        }, 503, corsOrigin);
+    if (url.pathname === "/api/auth/login" && request.method === "POST") {
+      if (!trustedAuthRequest(request, corsOrigin)) return json({ error: "origin_not_allowed" }, 403, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const email = cleanString(payload?.email, 254).toLowerCase();
+      const password = typeof payload?.password === "string" ? payload.password : "";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password || password.length > 128) {
+        return json({ error: "invalid_credentials" }, 401, corsOrigin);
       }
-      if (!claims) return json({ error: "unauthorized" }, 401, corsOrigin);
+
+      const identifierHash = await sha256(email);
+      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+      const ipHash = await sha256("tawfiq-media-auth-v1:" + ip);
+      const attempts = await env.DB.prepare(
+        "SELECT COUNT(*) AS total FROM auth_login_attempts " +
+        "WHERE (ip_hash = ? OR identifier_hash = ?) AND created_at > datetime('now', '-15 minutes')"
+      ).bind(ipHash, identifierHash).first();
+      if ((attempts?.total || 0) >= 15) {
+        return json({ error: "too_many_attempts" }, 429, corsOrigin, { "Retry-After": "900" });
+      }
 
       const user = await env.DB.prepare(
-        "SELECT id, email, display_name, status FROM users WHERE auth_provider_id = ? LIMIT 1"
-      ).bind(claims.sub).first();
-      if (!user) {
-        return json({ authenticated: true, setupRequired: true, authUserId: claims.sub }, 200, corsOrigin);
+        "SELECT id, email, display_name, status, password_hash, password_salt, must_change_password " +
+        "FROM users WHERE email = ? LIMIT 1"
+      ).bind(email).first();
+      const salt = user?.password_salt || "dGF3ZmlxLW1lZGlhLXVua25vd24tc2FsdA";
+      const candidate = await derivePassword(password, salt);
+      const valid = user && user.status === "active" && user.password_hash && safeEqual(candidate, user.password_hash);
+      if (!valid) {
+        await env.DB.prepare(
+          "INSERT INTO auth_login_attempts (id, identifier_hash, ip_hash) VALUES (?, ?, ?)"
+        ).bind(crypto.randomUUID(), identifierHash, ipHash).run();
+        return json({ error: "invalid_credentials" }, 401, corsOrigin);
       }
 
+      const token = randomBase64Url(32);
+      const tokenHash = await sha256(token);
+      const sessionId = crypto.randomUUID();
+      const userAgent = cleanString(request.headers.get("User-Agent"), 300);
+      await env.DB.prepare(
+        "INSERT INTO auth_sessions (id, user_id, token_hash, expires_at, ip_hash, user_agent) " +
+        "VALUES (?, ?, ?, datetime('now', '+30 days'), ?, ?)"
+      ).bind(sessionId, user.id, tokenHash, ipHash, userAgent || null).run();
+      await env.DB.prepare(
+        "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) " +
+        "VALUES (?, 'staff_login', 'user', ?, ?)"
+      ).bind(user.id, user.id, JSON.stringify({ method: "password" })).run();
       const roles = await getUserRoles(env.DB, user.id);
-      return json({ authenticated: true, setupRequired: false, user: { ...user, roles } }, 200, corsOrigin);
+      return json({
+        authenticated: true,
+        mustChangePassword: user.must_change_password === 1,
+        user: { id: user.id, email: user.email, display_name: user.display_name, status: user.status, roles }
+      }, 200, corsOrigin, { "Set-Cookie": sessionCookie(token) });
+    }
+
+    if (url.pathname === "/api/auth/logout" && request.method === "POST") {
+      if (!trustedAuthRequest(request, corsOrigin)) return json({ error: "origin_not_allowed" }, 403, corsOrigin);
+      const token = readSessionCookie(request);
+      if (token) {
+        const tokenHash = await sha256(token);
+        await env.DB.prepare("DELETE FROM auth_sessions WHERE token_hash = ?").bind(tokenHash).run();
+      }
+      return json({ ok: true }, 200, corsOrigin, { "Set-Cookie": clearSessionCookie() });
+    }
+
+    if (url.pathname === "/api/auth/password" && request.method === "POST") {
+      if (!trustedAuthRequest(request, corsOrigin)) return json({ error: "origin_not_allowed" }, 403, corsOrigin);
+      let session;
+      try { session = await verifySession(request, env); }
+      catch { return json({ error: "authentication_unavailable" }, 503, corsOrigin); }
+      if (!session) return json({ error: "unauthorized" }, 401, corsOrigin);
+      const payload = await request.json().catch(() => null);
+      const currentPassword = typeof payload?.currentPassword === "string" ? payload.currentPassword : "";
+      const newPassword = typeof payload?.newPassword === "string" ? payload.newPassword : "";
+      if (!validNewPassword(newPassword)) return json({ error: "password_too_weak" }, 400, corsOrigin);
+      const current = await env.DB.prepare(
+        "SELECT password_hash, password_salt FROM users WHERE id = ? LIMIT 1"
+      ).bind(session.user.id).first();
+      if (!current?.password_hash || !safeEqual(await derivePassword(currentPassword, current.password_salt), current.password_hash)) {
+        return json({ error: "current_password_incorrect" }, 401, corsOrigin);
+      }
+      const salt = randomBase64Url(16);
+      const passwordHash = await derivePassword(newPassword, salt);
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+        ).bind(passwordHash, salt, session.user.id),
+        env.DB.prepare(
+          "DELETE FROM auth_sessions WHERE user_id = ? AND token_hash <> ?"
+        ).bind(session.user.id, session.tokenHash),
+        env.DB.prepare(
+          "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'staff_password_changed', 'user', ?, ?)"
+        ).bind(session.user.id, session.user.id, JSON.stringify({ method: "password" }))
+      ]);
+      return json({ ok: true, mustChangePassword: false }, 200, corsOrigin);
+    }
+
+    if (url.pathname === "/api/auth/me" && request.method === "GET") {
+      try {
+        const session = await verifySession(request, env);
+        if (!session) return json({ authenticated: false }, 401, corsOrigin);
+        return json({
+          authenticated: true,
+          mustChangePassword: session.mustChangePassword,
+          user: { ...session.user, roles: session.roles }
+        }, 200, corsOrigin);
+      } catch {
+        return json({ error: "authentication_unavailable" }, 503, corsOrigin);
+      }
     }
 
 
