@@ -516,6 +516,7 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
     if(article.cover_image_url)setMetaContent('meta[property="og:image"]',article.cover_image_url,"property","og:image");
     setMetaContent('meta[name="twitter:card"]',"summary_large_image","name","twitter:card");
     setCanonicalUrl(canonical);
+    document.getElementById("server-news-schema")?.remove();
     const node=document.createElement("script");node.type="application/ld+json";
     node.textContent=JSON.stringify({"@context":"https://schema.org","@type":"NewsArticle",headline:article.title,description,image:article.cover_image_url||undefined,datePublished:article.published_at,dateModified:article.updated_at||article.published_at,author:article.author_name?{"@type":"Person",name:article.author_name}:undefined,publisher:{"@type":"Organization",name:"Tawfiq Media",logo:{"@type":"ImageObject",url:window.location.origin+"/tawfiq-logo.webp"}},mainEntityOfPage:canonical,inLanguage:article.content_language||lang});
     document.head.appendChild(node);
@@ -750,7 +751,7 @@ export default function App() {
   const isAdminPage = window.location.pathname === "/admin" || window.location.pathname === "/admin/";
   const [lang, setLang] = useState(() => { try { return localStorage.getItem("tawfiq-lang") === "fr" ? "fr" : "ar"; } catch { return "ar"; } });
   const [theme, setTheme] = useState(() => { try { const saved = localStorage.getItem("tawfiq-theme"); if (saved === "light" || saved === "dark") return saved; } catch {} return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; });
-  useEffect(() => { document.documentElement.dataset.theme = isAdminPage ? "light" : theme; try { localStorage.setItem("tawfiq-theme", theme); localStorage.setItem("tawfiq-lang", lang); } catch {} }, [theme, lang, isAdminPage]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("tawfiq-theme", theme); localStorage.setItem("tawfiq-lang", lang); } catch {} }, [theme, lang, isAdminPage]);
   const [page, setPageState] = useState(routeFromLocation);
   const pageRef = useRef(page);
   const pendingScroll = useRef(null);
@@ -789,6 +790,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = isAdminPage ? "ar" : lang;
     document.documentElement.dir = isAdminPage || rtl ? "rtl" : "ltr";
+    if(!page.startsWith("article:"))document.getElementById("server-news-schema")?.remove();
     const routeLabel = page.startsWith("article:") ? (rtl ? "خبر" : "Article") :
       page.startsWith("category:") ? (rtl ? "القسم" : "Rubrique") : (copy[page] || copy.home);
     document.title = routeLabel + " | " + (rtl ? "التوفيق ميديا" : "Tawfiq Media");
@@ -852,7 +854,7 @@ export default function App() {
     requestAnimationFrame(restore);
     return()=>{cancelled=true;clearTimeout(timeout)};
   },[page]);
-  if (isAdminPage) return <Suspense fallback={<div className="container feed-status" role="status">جارٍ التحميل…</div>}><AdminPage /></Suspense>;
+  if (isAdminPage) return <Suspense fallback={<div className="container feed-status" role="status">جارٍ التحميل…</div>}><AdminPage theme={theme} onThemeChange={() => setTheme(t => t === "dark" ? "light" : "dark")} /></Suspense>;
   let content;
   if (page.startsWith("article:")) content = <ArticlePage key={page + lang} slug={page.slice(8)} lang={lang} setPage={setPage} onBack={() => goBack("news")} />;
    else if (page.startsWith("category:")) content = <CategoryPage lang={lang} copy={copy} slug={page.slice(9)} setPage={setPage} onBack={() => { if (window.history.state?.from === "home") { window.history.back(); } else { setPage("home"); requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("editorial-sections")?.scrollIntoView({block:"start"}))); } }} />;

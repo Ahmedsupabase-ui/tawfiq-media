@@ -809,7 +809,8 @@ export default {
     if(url.pathname==="/api/admin/integrations/facebook/imports"&&request.method==="GET"){
       const staff=await authenticateRoles(request,env,["super_admin"]);if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
       const result=await env.DB.prepare("SELECT s.id,s.external_post_id,s.external_url,s.status,s.error_code,s.created_at,s.updated_at,COALESCE(ar.title,fr.title,'') article_title FROM social_imports s LEFT JOIN articles a ON a.id=s.article_id LEFT JOIN article_translations ar ON ar.article_id=a.id AND ar.language='ar' LEFT JOIN article_translations fr ON fr.article_id=a.id AND fr.language='fr' WHERE s.platform='facebook' ORDER BY s.created_at DESC LIMIT 30").all();
-      return json({imports:result.results||[]},200,corsOrigin);
+      const summary=await env.DB.prepare("SELECT COUNT(*) AS total,COALESCE(SUM(status='imported'),0) AS imported,COALESCE(SUM(status='failed'),0) AS failed, MAX(CASE WHEN status='imported' THEN updated_at END) AS last_success FROM social_imports WHERE platform='facebook'").first();
+      return json({imports:result.results||[],summary},200,corsOrigin);
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
@@ -1459,6 +1460,34 @@ export default {
 
 
 
+    // Sitemap includes published articles only, with bounded pages for larger archives.
+    if (url.pathname === "/api/public/sitemap" && request.method === "GET") {
+      const page = Number(url.searchParams.get("page") || "0");
+      if (!Number.isSafeInteger(page) || page < 0 || page > 100000) return json({error:"invalid_page"},400,corsOrigin);
+      const where = " WHERE a.status='published' AND EXISTS (SELECT 1 FROM article_translations t WHERE t.article_id=a.id AND t.language IN ('ar','fr'))";
+      if (page === 0) {
+        const row = await env.DB.prepare("SELECT COUNT(*) AS total FROM articles a"+where).first();
+        return json({total:row?.total||0,pageSize:1000},200,corsOrigin);
+      }
+      const rows = await env.DB.prepare("SELECT a.slug,a.updated_at,a.published_at FROM articles a"+where+" ORDER BY a.id LIMIT 1000 OFFSET ?").bind((page-1)*1000).all();
+      return json({articles:rows.results||[]},200,corsOrigin);
+    }
+
+    // Counts are queried directly instead of using a truncated editorial list.
+    if (url.pathname === "/api/admin/editorial/overview" && request.method === "GET") {
+      const staff = await authenticateStaff(request,env);
+      if (staff.error) return json({error:staff.error},staff.status,corsOrigin);
+      const row = await env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(status='published'),0) AS published, COALESCE(SUM(status='draft'),0) AS drafts, COALESCE(SUM(status='in_review'),0) AS review FROM articles").first();
+      return json({counts:row},200,corsOrigin);
+    }
+    if (url.pathname === "/api/admin/editorial/audit" && request.method === "GET") {
+      const staff = await authenticateRoles(request,env,["super_admin"]);
+      if (staff.error) return json({error:staff.error},staff.status,corsOrigin);
+      // Do not return user identities, IPs, arbitrary details_json or secrets.
+      const logs = await env.DB.prepare("SELECT action,entity_type,created_at FROM audit_logs ORDER BY created_at DESC LIMIT 50").all();
+      return json({logs:logs.results||[]},200,corsOrigin);
+    }
+
     // Public archive filtering: parameterized, published-only and independent of pagination.
     const publicArticlePath = url.pathname.match(/^\/api\/public\/articles(?:\/([^/]+))?$/);
     if (publicArticlePath && request.method === "GET") {
@@ -1586,16 +1615,21 @@ export default {
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const status = url.searchParams.get("status");
       const allowed = ["draft", "in_review", "approved", "scheduled", "published", "archived"];
-      const where = allowed.includes(status) ? "WHERE a.status = ?" : "";
+      const filters=[],values=[];
+      if (allowed.includes(status)) { filters.push("a.status=?"); values.push(status); }
+      const q=String(url.searchParams.get("q")||"").trim().slice(0,150);
+      if(q){ filters.push("EXISTS (SELECT 1 FROM article_translations t WHERE t.article_id=a.id AND t.title LIKE ? ESCAPE '!')"); values.push("%"+q.replace(/[!%_]/g,c=>"!"+c)+"%"); }
+      const offset=Math.max(0,Math.min(1000000,parseInt(url.searchParams.get("offset")||"0",10)||0));
+      const where=filters.length?"WHERE "+filters.join(" AND "):"";
       const sql = "SELECT a.id, a.slug, a.status, a.category_id, a.is_breaking, a.is_featured, a.cover_media_id, a.created_at, a.updated_at, a.published_at, " +
         "c.name_ar AS category_ar, c.name_fr AS category_fr, " +
         "(SELECT title FROM article_translations t WHERE t.article_id=a.id AND t.language='ar' LIMIT 1) AS title_ar, " +
         "(SELECT title FROM article_translations t WHERE t.article_id=a.id AND t.language='fr' LIMIT 1) AS title_fr " +
         "FROM articles a LEFT JOIN categories c ON c.id=a.category_id " + where +
-        " ORDER BY COALESCE(a.published_at,a.created_at) DESC LIMIT 100";
-      const query = env.DB.prepare(sql);
-      const result = allowed.includes(status) ? await query.bind(status).all() : await query.all();
-      return json({ articles: result.results || [] }, 200, corsOrigin);
+        " ORDER BY COALESCE(a.published_at,a.created_at) DESC,a.id DESC LIMIT 101 OFFSET ?";
+      const result=await env.DB.prepare(sql).bind(...values,offset).all();
+      const rows=result.results||[];
+      return json({articles:rows.slice(0,100),hasMore:rows.length>100},200,corsOrigin);
     }
 
     if (adminArticleId && request.method === "GET" && !isArticleStatusPath) {

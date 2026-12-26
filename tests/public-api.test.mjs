@@ -21,7 +21,7 @@ for(let i=1;i<=65;i++){
  db.prepare("INSERT INTO article_translations VALUES (?,?,?,?,?,?,?)").run("a"+i,"fr","Essai "+i,"Résumé",i===1?"ÉCONOMIE et société":i===65?"Brouillon secret":"Texte de test",null,null);
 }
 db.exec("INSERT INTO page_views VALUES('/article/test-1',date('now'),'ar',8); INSERT INTO page_views VALUES('/article/test-2',date('now'),'ar',3); INSERT INTO videos VALUES('v','a1','youtube','https://youtube.com/watch?v=test','test','Test vidéo','2026-11-01',1)");
-const env={DB:{prepare(sql){const stmt=db.prepare(sql);return{bind(...values){return{all:async()=>({results:stmt.all(...values)}),first:async()=>stmt.get(...values)}}}}}};
+const env={DB:{prepare(sql){const stmt=db.prepare(sql);return{all:async()=>({results:stmt.all()}),first:async()=>stmt.get(),bind(...values){return{all:async()=>({results:stmt.all(...values)}),first:async()=>stmt.get(...values)}}}}}};
 async function query(params=""){const response=await worker.fetch(new Request("https://api.tawfiq-media.net/api/public/articles"+params),env);return [response.status,await response.json()]}
 let [status,data]=await query("?limit=12");assert.equal(status,200);assert.equal(data.articles.length,12);assert.equal(data.hasMore,true);assert.ok(!data.articles.some(a=>a.slug==="test-65"));
 let first=data.articles.map(a=>a.slug);[,data]=await query("?limit=12&offset=12");assert.ok(data.articles.every(a=>!first.includes(a.slug)));
@@ -34,3 +34,8 @@ let first=data.articles.map(a=>a.slug);[,data]=await query("?limit=12&offset=12"
 [status,data]=await query("/test-1?language=fr");assert.equal(status,200);assert.equal(data.article.author_name,"Test author");assert.equal(data.article.cover_alt,"Légende");
 [status]=await query("/test-65");assert.equal(status,404);
 console.log("PASS: pagination, 64 published + draft exclusion, full archive Arabic/French content, literal wildcard, real view ordering, category/date/type, detail metadata and draft 404");
+const sitemap=async path=>{const r=await worker.fetch(new Request('https://api.tawfiq-media.net/api/public/sitemap'+path),env);return r.json()};
+assert.equal((await sitemap('')).total,64);
+assert.equal((await sitemap('?page=1')).articles.length,64);
+assert.ok(!(await sitemap('?page=1')).articles.some(a=>a.slug==='test-65'));
+console.log('PASS: sitemap excludes drafts and covers the published archive');

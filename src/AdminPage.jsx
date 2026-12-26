@@ -1,6 +1,6 @@
 import "./admin/admin.css";
 import { useEffect, useState } from "react";
-import { KeyRound, LockKeyhole, ShieldCheck, UserRound } from "lucide-react";
+import { KeyRound, LockKeyhole, ShieldCheck, UserRound, Sun, Moon } from "lucide-react";
 import CmsPanel from "./admin/CmsPanel.jsx";
 
 const API_BASE = "https://api.tawfiq-media.net";
@@ -38,7 +38,7 @@ function errorMessage(error) {
   return messages[error?.message] || "تعذر إتمام العملية. حاول مجددًا.";
 }
 
-export default function AdminPage() {
+export default function AdminPage({ theme, onThemeChange }) {
   const [mode, setMode] = useState("loading");
   const [user, setUser] = useState(null);
   const [mustChangePassword, setMustChangePassword] = useState(false);
@@ -126,11 +126,12 @@ export default function AdminPage() {
 
   return (
     <main className="admin-page" dir="rtl">
+      <div className="admin-page-top"><a href="/" className="admin-back-link">العودة إلى الموقع</a><button className="admin-theme" onClick={onThemeChange}>{theme === "dark" ? <Sun size={17}/> : <Moon size={17}/>} {theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن"}</button></div>
       {mode !== "dashboard" ? (
         <>
-          <div className="admin-page-top"><a className="admin-back-link" href="/">العودة إلى الموقع</a><span><ShieldCheck size={16} /> بوابة الإدارة الآمنة</span></div>
+
           <section className="admin-auth-card">
-            <div className="admin-brand"><img src="/tawfiq-logo.webp" alt="التوفيق ميديا" /><div><strong>التوفيق ميديا</strong><span>TAWFIQ MEDIA · ADMIN</span></div></div>
+            <div className="admin-brand"><span className="admin-logo" role="img" aria-label="التوفيق ميديا" /><div><strong>التوفيق ميديا</strong><span>TAWFIQ MEDIA · ADMIN</span></div></div>
             {mode === "loading" && <div className="admin-loading"><span className="admin-spinner" /><p>جارٍ التحقق من جلسة الدخول…</p></div>}
             {mode === "activate" && <div className="admin-form-wrap">
               <span className="admin-eyebrow">استعادة الوصول · حساب المدير</span><h1>إكمال ربط بيانات الدخول</h1>
@@ -163,7 +164,7 @@ export default function AdminPage() {
           {notice && <div className="cms-global-notice">{notice}</div>}
           {(showPasswordForm || mustChangePassword) ? (
             <section className="admin-auth-card admin-password-card">
-              <div className="admin-brand"><img src="/tawfiq-logo.webp" alt="التوفيق ميديا" /><div><strong>تأمين الحساب</strong><span>TAWFIQ MEDIA · SECURITY</span></div></div>
+              <div className="admin-brand"><span className="admin-logo" role="img" aria-label="التوفيق ميديا" /><div><strong>تأمين الحساب</strong><span>TAWFIQ MEDIA · SECURITY</span></div></div>
               <div className="admin-form-wrap"><span className="admin-eyebrow">حماية الحساب</span><h1>تغيير كلمة المرور</h1>
                 {mustChangePassword && <p className="admin-hint">يجب تعيين كلمة مرور جديدة قبل الدخول إلى مركز التحرير.</p>}
                 <form onSubmit={handlePasswordChange}>

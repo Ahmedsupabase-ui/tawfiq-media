@@ -2,7 +2,7 @@ import AdsManager from "./AdsManager.jsx";
 import AnalyticsPanel from "./AnalyticsPanel.jsx";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlertCircle, BookOpen, Check, ChevronDown, Copy, Facebook, Megaphone,
+  Activity, AlertCircle, BookOpen, Eye, LayoutDashboard, Check, ChevronDown, Copy, Facebook, Megaphone,
   FileImage, FilePlus2, ImagePlus, LogOut, Newspaper, Play, Plus,
   RefreshCw, Save, Shield, Trash2, UploadCloud, Users, Video, X
 } from "lucide-react";
@@ -90,7 +90,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   const canManageAuthors = isAdmin || roles.includes("chief_editor");
   const canManageVideos = roles.some((role) => ["super_admin", "admin", "chief_editor", "editor", "journalist"].includes(role));
 
-  const [tab, setTab] = useState("articles");
+  const [tab, setTab] = useState("overview");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -104,6 +104,20 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   const [teamRoles, setTeamRoles] = useState([]);
   const [facebook, setFacebook] = useState(null);
   const [facebookImports, setFacebookImports] = useState([]);
+  const [counts,setCounts] = useState(null);
+  const [facebookSummary,setFacebookSummary] = useState(null);
+  const [audit,setAudit] = useState([]);
+  const [articleQuery,setArticleQuery] = useState("");
+  const [articleStatus,setArticleStatus] = useState("");
+  const [articleOffset,setArticleOffset] = useState(0);
+  const [articleHasMore,setArticleHasMore] = useState(false);
+  const [articleListBusy,setArticleListBusy] = useState(false);
+  const [preview,setPreview] = useState("");
+  const [baseline,setBaseline] = useState(JSON.stringify(EMPTY_ARTICLE));
+  const [savedAt,setSavedAt] = useState("");
+  const [recovery,setRecovery] = useState(null);
+  const draftKey = "tawfiq-cms-draft:"+String(user?.id||"");
+
 
   const [articleId, setArticleId] = useState("");
   const [articleForm, setArticleForm] = useState(EMPTY_ARTICLE);
@@ -120,7 +134,8 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   const [facebookAppSecret, setFacebookAppSecret] = useState("");
 
   const tabs = useMemo(() => {
-    const items = [{ id: "articles", label: "المقالات", icon: Newspaper }];
+    const items = [{ id: "overview", label: "نظرة عامة", icon: LayoutDashboard },{ id: "articles", label: "المقالات", icon: Newspaper }];
+    items.push({id:"categories",label:"الأقسام",icon:BookOpen});
     if (canManageVideos) items.push({ id: "videos", label: "الفيديوهات", icon: Video });
     if (canManageMedia) items.push({ id: "media", label: "مكتبة الوسائط", icon: FileImage });
     if (canManageAuthors) items.push({ id: "authors", label: "الطاقم الصحفي", icon: Users });
@@ -129,16 +144,29 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
       items.push({ id: "facebook", label: "فيسبوك", icon: Facebook });
       items.push({ id: "ads", label: "الإعلانات", icon: Megaphone });
       items.push({ id: "analytics", label: "الإحصائيات", icon: Activity });
+      items.push({id:"audit",label:"سجل العمليات",icon:BookOpen});
     }
     return items;
   }, [canManageVideos, canManageMedia, canManageAuthors, isSuperAdmin]);
 
-  async function loadArticles() {
-    const [articleData, categoryData] = await Promise.all([
-      apiRequest("/api/admin/articles"), apiRequest("/api/admin/categories")
-    ]);
-    setArticles(Array.isArray(articleData.articles) ? articleData.articles : []);
-    setCategories(Array.isArray(categoryData.categories) ? categoryData.categories : []);
+  async function loadArticles(offset=articleOffset,query=articleQuery,status=articleStatus) {
+    if(typeof offset!=="number")offset=articleOffset;
+    setArticleListBusy(true);
+    try{
+      const params=new URLSearchParams({offset:String(offset),q:query,status});
+      const [articleData,categoryData,overview]=await Promise.all([
+        apiRequest("/api/admin/articles?"+params),apiRequest("/api/admin/categories"),
+        apiRequest("/api/admin/editorial/overview")
+      ]);
+      setArticles(Array.isArray(articleData.articles)?articleData.articles:[]);
+      setCategories(Array.isArray(categoryData.categories)?categoryData.categories:[]);
+      setCounts(overview.counts||null);setArticleOffset(offset);setArticleHasMore(Boolean(articleData.hasMore));
+    }catch(e){setError(explainError(e));}
+    finally{setArticleListBusy(false);}
+  }
+  async function loadAudit(){
+    const data=await apiRequest("/api/admin/editorial/audit");
+    setAudit(Array.isArray(data.logs)?data.logs:[]);
   }
 
   async function loadVideos() {
@@ -173,6 +201,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
     setFacebook(data);
     setFacebookAppId(data.appId || "");
     setFacebookImports(Array.isArray(history.imports) ? history.imports : []);
+    setFacebookSummary(history.summary||null);
   }
 
   async function refreshAll() {
@@ -185,6 +214,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
     if (isSuperAdmin) {
       requests.push(loadUsers());
       requests.push(loadFacebook());
+      requests.push(loadAudit());
     }
     const results = await Promise.allSettled(requests);
     const failed = results.find((result) => result.status === "rejected");
@@ -201,11 +231,37 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
     if (fb) window.history.replaceState(null, "", "/admin");
   }, []);
 
+  const dirty=JSON.stringify(articleForm)!==baseline;
+  useEffect(()=>{
+    if(!user?.id)return;
+    try{const data=JSON.parse(sessionStorage.getItem(draftKey)||"null");if(data&&data.form&&typeof data.baseline==="string")setRecovery(data);}catch{}
+  },[draftKey,user?.id]);
+  useEffect(()=>{
+    if(!dirty||!user?.id)return;
+    const store=()=>{try{const time=new Date().toISOString();sessionStorage.setItem(draftKey,JSON.stringify({form:articleForm,id:articleId,baseline,time}));setSavedAt(time);}catch{setSavedAt("");}};
+    const timer=setTimeout(store,350);
+    const unload=e=>{store();e.preventDefault();e.returnValue="";};
+    window.addEventListener("beforeunload",unload);
+    return()=>{clearTimeout(timer);window.removeEventListener("beforeunload",unload);};
+  },[dirty,articleForm,articleId,baseline,draftKey,user?.id]);
+  function clearRecovery(){
+    try{sessionStorage.removeItem(draftKey);}catch{}
+    setRecovery(null);setSavedAt("");
+  }
+  function confirmDiscard(){
+    if(dirty&&!window.confirm("هناك تعديلات لم تُحفظ على الخادم. هل تريد تجاهلها؟"))return false;
+    return true;
+  }
+  function restoreDraft(){
+    if(!recovery)return;
+    setArticleForm({...EMPTY_ARTICLE,...recovery.form});setArticleId(recovery.id||"");setBaseline(recovery.baseline);setSavedAt(recovery.time||"");setRecovery(null);setTab("articles");
+  }
   function updateArticleField(field, value) {
     setArticleForm((current) => ({ ...current, [field]: value }));
   }
 
   async function editArticle(id) {
+    if(!confirmDiscard())return;
     setError("");
     setNotice("");
     try {
@@ -213,12 +269,13 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
       const ar = (data.translations || []).find((item) => item.language === "ar") || {};
       const fr = (data.translations || []).find((item) => item.language === "fr") || {};
       setArticleId(id);
-      setArticleForm({
+      const next={
         titleAr: ar.title || "", excerptAr: ar.excerpt || "", bodyAr: ar.body || "",
         titleFr: fr.title || "", excerptFr: fr.excerpt || "", bodyFr: fr.body || "",
         slug: data.article.slug || "", categoryId: data.article.category_id || "", coverMediaId: data.article.cover_media_id || "",
         isBreaking: Boolean(data.article.is_breaking), isFeatured: Boolean(data.article.is_featured)
-      });
+      };
+      setArticleForm(next);setBaseline(JSON.stringify(next));setPreview("");clearRecovery();
       setTab("articles");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (requestError) { setError(explainError(requestError)); }
@@ -226,7 +283,8 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
 
   function resetArticle() {
     setArticleId("");
-    setArticleForm({ ...EMPTY_ARTICLE, categoryId: categories[0]?.id || "" });
+    const next={...EMPTY_ARTICLE, categoryId:categories[0]?.id||""};
+    setArticleForm(next);setBaseline(JSON.stringify(next));setPreview("");clearRecovery();
   }
 
   async function saveArticle(event) {
@@ -426,17 +484,17 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   }
 
   const stats = [
-    { label: "كل المقالات", value: articles.length, icon: Newspaper },
-    { label: "منشورة", value: articles.filter((item) => item.status === "published").length, icon: Check },
-    { label: "مسودات", value: articles.filter((item) => item.status === "draft").length, icon: BookOpen },
-    { label: "ملفات الوسائط", value: media.length, icon: FileImage }
+    { label: "كل المقالات", value: counts?.total??"—", icon: Newspaper },
+    { label: "منشورة", value: counts?.published??"—", icon: Check },
+    { label: "مسودات", value: counts?.drafts??"—", icon: BookOpen },
+    { label: "قيد المراجعة", value: counts?.review??"—", icon: FileImage }
   ];
 
   return (
     <section className="cms-shell" dir="rtl">
       <header className="cms-topbar">
-        <div className="cms-brand"><img src="/tawfiq-logo.webp" alt="التوفيق ميديا" /><div><strong>مركز التحرير</strong><span>TAWFIQ MEDIA · CMS</span></div></div>
-        <div className="cms-user"><span>{user?.display_name || user?.email}</span><small>{(roles.map((role) => ROLE_LABELS[role] || role)).join(" · ")}</small><button onClick={onLogout} disabled={busy}><LogOut size={15} /> خروج</button></div>
+        <div className="cms-brand"><span className="admin-logo" role="img" aria-label="التوفيق ميديا" /><div><strong>مركز التحرير</strong><span>TAWFIQ MEDIA · CMS</span></div></div>
+        <div className="cms-user"><span>{user?.display_name || user?.email}</span><small>{(roles.map((role) => ROLE_LABELS[role] || role)).join(" · ")}</small><button onClick={()=>{if(confirmDiscard()){clearRecovery();onLogout();}}} disabled={busy}><LogOut size={15} /> خروج</button></div>
       </header>
 
       {mustChangePassword && <div className="cms-alert cms-alert--warning"><AlertCircle size={18} /><span>يجب تغيير كلمة المرور قبل مواصلة استخدام لوحة الإدارة.</span><button onClick={onChangePassword}>تغيير كلمة المرور</button></div>}
@@ -445,24 +503,31 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
 
       <div className="cms-stats">{stats.map((item) => { const Icon = item.icon; return <div className="cms-stat" key={item.label}><span><Icon size={17} /></span><strong>{item.value}</strong><small>{item.label}</small></div>; })}</div>
 
-      <nav className="cms-tabs">{tabs.map((item) => { const Icon = item.icon; return <button key={item.id} className={tab === item.id ? "is-active" : ""} onClick={() => setTab(item.id)}><Icon size={17} /> {item.label}</button>; })}</nav>
+      <nav className="cms-tabs" aria-label="أقسام الإدارة">{tabs.map((item) => { const Icon = item.icon; return <button key={item.id} className={tab === item.id ? "is-active" : ""} aria-current={tab===item.id?"page":undefined} onClick={() => setTab(item.id)}><Icon size={17} /> {item.label}</button>; })}</nav>
 
       {error && <div className="cms-alert cms-alert--error" role="alert"><AlertCircle size={17} /> {error}<button onClick={() => setError("")}><X size={15} /></button></div>}
       {notice && <div className="cms-alert cms-alert--success" role="status"><Check size={17} /> {notice}<button onClick={() => setNotice("")}><X size={15} /></button></div>}
       {loading ? <div className="cms-loading"><span className="admin-spinner" /> جارٍ تحميل بيانات لوحة الإدارة…</div> : null}
 
+      {recovery&&<div className="cms-alert cms-alert--warning" role="status">توجد مسودة محلية غير محفوظة على الخادم.<button onClick={restoreDraft}>استعادة</button><button onClick={clearRecovery}>تجاهل</button></div>}
+      {!loading&&tab==="overview"&&<div className="cms-content-grid">
+        <section className="cms-panel"><div className="cms-panel-heading"><h2>التحرير والنشر</h2></div><p className="cms-hint">تُحتسب الإحصائيات أعلاه من الأرشيف الكامل.</p><div className="cms-form-actions"><button className="cms-primary-button" onClick={()=>setTab("articles")}><Plus size={17}/> إنشاء أو تحرير خبر</button><button className="cms-ghost-button" onClick={()=>setTab("categories")}>الأقسام</button></div></section>
+        {isSuperAdmin&&<section className="cms-panel"><div className="cms-panel-heading"><h2>تكامل Facebook</h2></div><p>{facebook?facebook.connected?"متصل":"غير متصل":"لم تُحمّل حالة الاتصال"}</p><p>المنشورات المستوردة: {facebookSummary?.imported??"—"} · فشل: {facebookSummary?.failed??"—"}</p><p>آخر استيراد ناجح: {facebookSummary?.last_success||"لم يسجل بعد"}</p><button className="cms-ghost-button" onClick={()=>setTab("facebook")}>سجل الاستيراد</button></section>}
+      </div>}
+      {!loading&&tab==="categories"&&<section className="cms-panel"><div className="cms-panel-heading"><h2>الأقسام الحالية ({categories.length})</h2></div>{categories.length?categories.map(c=><div className="cms-audit-row" key={c.id}><strong>{c.name_ar}</strong><span lang="fr" dir="ltr">{c.name_fr}</span><code dir="ltr">{c.slug}</code></div>):<p className="cms-empty">لا توجد أقسام متاحة.</p>}</section>}
+      {!loading&&tab==="audit"&&isSuperAdmin&&<section className="cms-panel"><div className="cms-panel-heading"><h2>آخر 50 عملية</h2><button className="cms-ghost-button" onClick={()=>loadAudit().catch(e=>setError(explainError(e)))}>تحديث</button></div>{audit.length?audit.map((log,i)=><div className="cms-audit-row" key={i}><strong dir="ltr">{log.action}</strong><span>{log.entity_type}</span><small dir="ltr">{log.created_at}</small></div>):<p className="cms-empty">لا توجد عمليات مسجلة.</p>}</section>}
       {!loading && tab === "articles" && (
         <div className="cms-content-grid">
           <section className="cms-panel">
-            <div className="cms-panel-heading"><div><span className="cms-eyebrow">التحرير والنشر</span><h2>{articleId ? "تعديل المقال" : "إنشاء مقال جديد"}</h2></div>{articleId && <button className="cms-ghost-button" onClick={resetArticle}><X size={15} /> إلغاء التعديل</button>}</div>
+            <div className="cms-panel-heading"><div><span className="cms-eyebrow">التحرير والنشر</span><h2>{articleId ? "تعديل المقال" : "إنشاء مقال جديد"}</h2></div>{articleId && <button className="cms-ghost-button" onClick={()=>{if(confirmDiscard())resetArticle()}}><X size={15} /> إلغاء التعديل</button>}</div>
             <form className="cms-form" onSubmit={saveArticle}>
               <label>العنوان بالعربية<input value={articleForm.titleAr} onChange={(e) => updateArticleField("titleAr", e.target.value)} maxLength={240} required /></label>
               <label>مقدمة مختصرة بالعربية<textarea rows="2" value={articleForm.excerptAr} onChange={(e) => updateArticleField("excerptAr", e.target.value)} maxLength={500} /></label>
               <label>نص المقال بالعربية<textarea rows="7" value={articleForm.bodyAr} onChange={(e) => updateArticleField("bodyAr", e.target.value)} required /></label>
               <details className="cms-translation"><summary>النسخة الفرنسية (اختياري)</summary>
-                <label>Titre en français<input value={articleForm.titleFr} onChange={(e) => updateArticleField("titleFr", e.target.value)} maxLength={240} /></label>
-                <label>Résumé<textarea rows="2" value={articleForm.excerptFr} onChange={(e) => updateArticleField("excerptFr", e.target.value)} maxLength={500} /></label>
-                <label>Texte<textarea rows="6" value={articleForm.bodyFr} onChange={(e) => updateArticleField("bodyFr", e.target.value)} /></label>
+                <label lang="fr" dir="ltr">Titre en français<input value={articleForm.titleFr} onChange={(e) => updateArticleField("titleFr", e.target.value)} maxLength={240} /></label>
+                <label lang="fr" dir="ltr">Résumé<textarea rows="2" value={articleForm.excerptFr} onChange={(e) => updateArticleField("excerptFr", e.target.value)} maxLength={500} /></label>
+                <label lang="fr" dir="ltr">Texte<textarea rows="6" value={articleForm.bodyFr} onChange={(e) => updateArticleField("bodyFr", e.target.value)} /></label>
               </details>
               <div className="cms-form-row">
                 <label>رابط المقال (Slug)<input dir="ltr" value={articleForm.slug} onChange={(e) => updateArticleField("slug", e.target.value)} placeholder="news-title-in-english" /></label>
@@ -470,13 +535,16 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
                 <label>القسم<select value={articleForm.categoryId} onChange={(e) => updateArticleField("categoryId", e.target.value)}><option value="">من دون قسم</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name_ar}</option>)}</select></label>
               </div>
               <div className="cms-check-row"><label><input type="checkbox" checked={articleForm.isBreaking} onChange={(e) => updateArticleField("isBreaking", e.target.checked)} /> خبر عاجل</label><label><input type="checkbox" checked={articleForm.isFeatured} onChange={(e) => updateArticleField("isFeatured", e.target.checked)} /> خبر مميز</label></div>
-              <button className="cms-primary-button" disabled={busy}><Save size={16} /> {busy ? "جارٍ الحفظ…" : articleId ? "حفظ التعديلات" : "حفظ كمسودة"}</button>
+              <div className="cms-form-actions"><button className="cms-primary-button" disabled={busy}><Save size={16} /> {busy ? "جارٍ الحفظ…" : articleId ? "حفظ التعديلات" : "حفظ كمسودة"}</button><button type="button" className="cms-ghost-button" onClick={()=>setPreview(preview?"":"ar")}><Eye size={16}/>{preview?"إغلاق المعاينة":"معاينة الخبر"}</button></div>
+              {dirty&&<p className="cms-hint" role="status">{savedAt?"حُفظت نسخة في هذه الجلسة فقط. لم تُحفظ على الخادم.":"تعديلات غير محفوظة على الخادم."}</p>}
+              {preview&&<div className="cms-preview" dir={preview==="ar"?"rtl":"ltr"} lang={preview}><button type="button" className="cms-ghost-button" onClick={()=>setPreview(preview==="ar"?"fr":"ar")}>{preview==="ar"?"Français":"العربية"}</button><h3>{preview==="ar"?articleForm.titleAr:articleForm.titleFr}</h3><p>{preview==="ar"?articleForm.excerptAr:articleForm.excerptFr}</p>{articleForm.coverMediaId&&<img src={API_BASE+"/api/media/"+encodeURIComponent(articleForm.coverMediaId)} alt={media.find(m=>m.id===articleForm.coverMediaId)?.alt_ar||""}/>}<p>{preview==="ar"?articleForm.bodyAr:articleForm.bodyFr}</p></div>}
               <p className="cms-hint">يجب إدخال العنوان والنص العربي. يمكنك إضافة الترجمة الفرنسية عند توفرها.</p>
             </form>
           </section>
 
           <section className="cms-panel">
-            <div className="cms-panel-heading"><div><span className="cms-eyebrow">سجل المحتوى</span><h2>المقالات ({articles.length})</h2></div><button className="cms-ghost-button" onClick={loadArticles}><RefreshCw size={14} /> تحديث</button></div>
+            <div className="cms-panel-heading"><div><span className="cms-eyebrow">سجل المحتوى</span><h2>المقالات ({counts?.total??"—"})</h2></div><button className="cms-ghost-button" onClick={loadArticles}><RefreshCw size={14} /> تحديث</button></div>
+            <form className="cms-search" onSubmit={e=>{e.preventDefault();loadArticles(0);}}><input aria-label="بحث في المقالات" value={articleQuery} onChange={e=>setArticleQuery(e.target.value)} placeholder="بحث في العنوان"/><select aria-label="حالة النشر" value={articleStatus} onChange={e=>{setArticleStatus(e.target.value);loadArticles(0,articleQuery,e.target.value);}}><option value="">كل الحالات</option>{Object.entries(STATUS_LABELS).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select><button className="cms-ghost-button" disabled={articleListBusy}>بحث</button></form>
             {!articles.length ? <div className="cms-empty">لا توجد مقالات حتى الآن. ابدأ بإنشاء أول مقال من النموذج.</div> :
               <div className="cms-article-list">{articles.map((article) => (
                 <article className="cms-article-row" key={article.id}>
@@ -490,6 +558,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
                   </div>
                 </article>
               ))}</div>}
+            {(articleOffset>0||articleHasMore)&&<div className="cms-form-actions"><button className="cms-ghost-button" disabled={articleOffset===0||articleListBusy} onClick={()=>loadArticles(Math.max(0,articleOffset-100))}>السابق</button><span>صفحة {Math.floor(articleOffset/100)+1}</span><button className="cms-ghost-button" disabled={!articleHasMore||articleListBusy} onClick={()=>loadArticles(articleOffset+100)}>التالي</button></div>}
           </section>
         </div>
       )}
@@ -557,7 +626,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
               <p className="cms-hint">سيُنشأ الحساب بكلمة مرور مؤقتة عشوائية. انسخها بعد الإنشاء وسلمها للموظف عبر قناة آمنة؛ سيُطلب منه تغييرها عند أول دخول.</p>
               <button className="cms-primary-button" disabled={busy}><Plus size={16} /> إنشاء الحساب</button>
             </form>
-            {newCredential && <div className="cms-credential"><strong>كلمة المرور المؤقتة — تظهر هنا بعد الإنشاء فقط</strong><p>{newCredential.displayName} · {newCredential.email}</p><code dir="ltr">{newCredential.password}</code><button onClick={() => copyValue(newCredential.password)}><Copy size={14} /> نسخ كلمة المرور</button></div>}
+            {newCredential && <div className="cms-credential"><strong>كلمة المرور المؤقتة — تظهر هنا بعد الإنشاء فقط</strong><p>{newCredential.displayName} · {newCredential.email}</p><code dir="ltr">••••••••••••</code><button onClick={() => copyValue(newCredential.password)}><Copy size={14} /> نسخ كلمة المرور</button></div>}
           </section>
           <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">إدارة الصلاحيات</span><h2>حسابات الفريق ({teamUsers.length})</h2></div></div>
             <div className="cms-user-list">{teamUsers.map((member) => {
@@ -587,11 +656,11 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
           <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">Webhook Settings</span><h2>إعدادات Meta Webhook</h2></div></div>
             <p className="cms-fb-instructions">بعد ربط الصفحة، أضف Webhook من لوحة تطبيق Meta، واختر كائن Page ثم اشترك في حقل feed حتى تُستورد المنشورات الجديدة تلقائيًا إلى أخبار الموقع.</p>
             <div className="cms-copy-field"><label>رابط Webhook</label><code dir="ltr">{facebook?.callbackUrl || "https://api.tawfiq-media.net/api/integrations/facebook/webhook"}</code><button onClick={() => copyValue(facebook?.callbackUrl || "https://api.tawfiq-media.net/api/integrations/facebook/webhook")}><Copy size={14} /> نسخ</button></div>
-            <div className="cms-copy-field"><label>Verify Token</label><code dir="ltr">{facebook?.verificationToken || "يظهر بعد تهيئة مفتاح التشفير على الخادم"}</code>{facebook?.verificationToken && <button onClick={() => copyValue(facebook.verificationToken)}><Copy size={14} /> نسخ</button>}</div>
+            <div className="cms-copy-field"><label>Verify Token</label><code dir="ltr">{facebook?.verificationToken ? "••••••••••••" : "يظهر بعد تهيئة مفتاح التشفير على الخادم"}</code>{facebook?.verificationToken && <button onClick={() => copyValue(facebook.verificationToken)}><Copy size={14} /> نسخ</button>}</div>
             <div className="cms-copy-field"><label>OAuth Redirect URI</label><code dir="ltr">https://api.tawfiq-media.net/api/integrations/facebook/callback</code><button onClick={() => copyValue("https://api.tawfiq-media.net/api/integrations/facebook/callback")}><Copy size={14} /> نسخ</button></div>
             <div className="cms-fb-note"><strong>مهم:</strong> يتطلب التفعيل تطبيق Meta بصلاحيات قراءة منشورات الصفحة وإدارة Webhook، ثم إكمال موافقة مدير الصفحة. لن يتم تفعيل الاستيراد قبل نجاح هذه الخطوات.</div>
-            <div className="cms-import-history"><div className="cms-panel-heading"><div><span className="cms-eyebrow">سجل الربط</span><h2>آخر المنشورات المستوردة</h2></div><RefreshCw size={18}/></div>
-              {!facebookImports.length ? <p className="cms-hint">لا توجد منشورات مستوردة حتى الآن.</p> : facebookImports.map((item) => <div className="cms-import-row" key={item.id}><div><strong>{item.article_title || item.external_post_id}</strong><small>{item.created_at}</small></div><span className={"cms-import-state is-" + item.status}>{({imported:"تم الاستيراد",skipped:"تم التجاهل",failed:"فشل",processing:"قيد المعالجة"})[item.status] || item.status}</span>{item.external_url && <a href={item.external_url} target="_blank" rel="noreferrer">فتح المصدر</a>}</div>)}
+            <div className="cms-import-history"><div className="cms-panel-heading"><div><span className="cms-eyebrow">سجل الربط</span><h2>آخر المنشورات المستوردة</h2><p>الإجمالي المستورد: {facebookSummary?.imported??"—"} · آخر نجاح: {facebookSummary?.last_success||"لم يسجل بعد"}</p></div><RefreshCw size={18}/></div>
+              {!facebookImports.length ? <p className="cms-hint">لا توجد منشورات مستوردة حتى الآن.</p> : facebookImports.map((item) => <div className="cms-import-row" key={item.id}><div><strong>{item.article_title || item.external_post_id}</strong><small>{item.created_at}</small>{item.status==="failed"&&<small>تعذر استيراد المنشور.</small>}</div><span className={"cms-import-state is-" + item.status}>{({imported:"تم الاستيراد",skipped:"تم التجاهل",failed:"فشل",processing:"قيد المعالجة"})[item.status] || item.status}</span>{item.external_url && <a href={item.external_url} target="_blank" rel="noreferrer">فتح المصدر</a>}</div>)}
             </div>
             {facebook?.connected && <p className="cms-fb-last-sync">آخر مزامنة: {facebook.page?.lastSyncAt || "لم تسجل مزامنة بعد"}</p>}
           </section>

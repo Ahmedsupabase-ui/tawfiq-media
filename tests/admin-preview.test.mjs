@@ -1,0 +1,67 @@
+import {createRequire} from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+const dist=path.resolve('dist'),out=process.env.PREVIEW_OUTPUT||'.preview';
+fs.mkdirSync(out,{recursive:true});
+const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2'};
+const logs=[],errors=[];
+async function setup(width,theme,role='super_admin'){
+ const c=await browser.newContext({viewport:{width,height:900},colorScheme:theme,reducedMotion:'reduce'});
+ await c.addInitScript(({theme})=>{localStorage.setItem('tawfiq-theme',theme);document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='body::before{content:"معاينة محلية • جلسة وبيانات محاكاة";display:block;text-align:center;padding:8px;color:white;background:#2629B8;font:700 13px Arial}';document.head.append(s)})},{theme});
+ await c.route('http://localhost:5173/**',async r=>{const u=new URL(r.request().url());let f=path.join(dist,u.pathname);if(!fs.existsSync(f)||!fs.statSync(f).isFile())f=path.join(dist,'index.html');await r.fulfill({contentType:types[path.extname(f)]||'application/octet-stream',body:fs.readFileSync(f)})});
+ await c.route('https://api.tawfiq-media.net/**',async r=>{
+   const u=new URL(r.request().url()),p=u.pathname;
+   let data={};let status=200;
+   if(p==='/api/auth/me')data={user:{id:'test-user',display_name:'حساب اختبار محلي',roles:[role]},mustChangePassword:false};
+   else if(p==='/api/admin/articles')data={articles:[{id:'a1',slug:'test',title_ar:'خبر اختبار محلي',status:'draft'}],hasMore:false};
+   else if(p==='/api/admin/categories')data={categories:[{id:'cat',slug:'national',name_ar:'أخبار وطنية',name_fr:'National'}]};
+   else if(p==='/api/admin/editorial/overview')data={counts:{total:128,published:78,drafts:40,review:10}};
+   else if(p==='/api/admin/editorial/audit')data={logs:[{action:'article_updated',entity_type:'article',created_at:'2026-12-26T00:00:00Z'}]};
+   else if(p==='/api/admin/article')data={article:{id:'a1',slug:'test',category_id:'cat'},translations:[{language:'ar',title:'خبر اختبار محلي',excerpt:'ملخص الاختبار',body:'محتوى اختبار'}]};
+   else if(p==='/api/admin/integrations/facebook/status')data={connected:false};
+   else if(p==='/api/admin/integrations/facebook/imports')data={imports:[],summary:{imported:0,failed:0,last_success:null}};
+   else if(p==='/api/admin/analytics/overview')data={summary:{totalViews:0,todayViews:0,pagesViewed:0},topPages:[],daily:[]};
+   else if(p==='/api/admin/media')data={media:[]};
+   else if(p==='/api/admin/videos')data={videos:[],articles:[]};
+   else if(p==='/api/admin/authors')data={authors:[]};
+   else if(p==='/api/admin/team')data={users:[],roles:[]};
+   else if(p==='/api/admin/ads')data={ads:[]};
+   await r.fulfill({status,contentType:'application/json',body:JSON.stringify(data),headers:{'Access-Control-Allow-Origin':'http://localhost:5173','Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Methods':'GET,POST,PATCH,OPTIONS'}});
+ });
+ const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto('http://localhost:5173/admin');await p.locator('.cms-shell').waitFor();await p.locator('.cms-loading').waitFor({state:'hidden'});await p.evaluate(()=>document.fonts.ready);return {c,p};
+}
+for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
+ const {c,p}=await setup(width,theme);
+ for(const name of ['نظرة عامة','المقالات','الأقسام','الفيديوهات','مكتبة الوسائط','الطاقم الصحفي','حسابات الفريق','فيسبوك','الإعلانات','الإحصائيات','سجل العمليات']){
+   await p.getByRole('navigation',{name:'أقسام الإدارة'}).getByRole('button',{name,exact:true}).click();
+   const overflow=await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
+   logs.push({width,theme,name,overflow});if(overflow)console.log('OVERFLOW',width,theme,name);
+ }
+ await p.getByRole('button',{name:'نظرة عامة',exact:true}).click();
+ if([390,1440].includes(width))await p.screenshot({path:out+'/admin-'+width+'-'+theme+'.png',fullPage:true});
+ await c.close();
+}
+const {p,c}=await setup(390,'dark');
+await p.getByRole('button',{name:'المقالات',exact:true}).click();
+await p.getByLabel('العنوان بالعربية').fill('عنوان مسودة اختبار');
+await p.getByLabel('نص المقال بالعربية').fill('مسودة للاختبار لا ترسل إلى الخادم');
+await p.getByRole('button',{name:'معاينة الخبر'}).click();
+assert.ok(await p.locator('.cms-preview').innerText().then(t=>t.includes('عنوان مسودة اختبار')));
+await p.waitForTimeout(650);assert.ok(await p.evaluate(()=>Boolean(sessionStorage.getItem('tawfiq-cms-draft:test-user'))));
+p.on('dialog',d=>d.accept());
+await p.reload();await p.getByRole('button',{name:'استعادة',exact:true}).click();
+assert.equal(await p.getByLabel('العنوان بالعربية').inputValue(),'عنوان مسودة اختبار');
+assert.equal(await p.getByLabel('نص المقال بالعربية').inputValue(),'مسودة للاختبار لا ترسل إلى الخادم');
+await p.getByRole('button',{name:'الوضع الفاتح'}).click();assert.equal(await p.locator('html').getAttribute('data-theme'),'light');await c.close();
+const limited=await setup(390,'light','journalist');
+assert.equal(await limited.p.getByRole('button',{name:'حسابات الفريق'}).count(),0);
+assert.equal(await limited.p.getByRole('navigation',{name:'أقسام الإدارة'}).getByRole('button',{name:'فيسبوك',exact:true}).count(),0);
+await limited.c.close();
+console.log('ADMIN',logs.length,'checks; overflows',logs.filter(x=>x.overflow).length,'page errors',errors);
+assert.equal(logs.filter(x=>x.overflow).length,0);assert.deepEqual(errors,[]);
+console.log('PASS: role-aware navigation, Arabic preview, session autosave restoration, theme toggle');
+await browser.close();
