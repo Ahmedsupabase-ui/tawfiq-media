@@ -95,8 +95,48 @@ await p.goto('http://localhost:5173/search?q='+encodeURIComponent('اقتصاد�
 await p.locator('.search-query input').fill('غير موجود إطلاقا');await p.waitForURL(/q=/);await p.waitForFunction(()=>document.body.innerText.includes('لا توجد نتائج مطابقة'));console.log('PASS: search debounce and no results');
 await p.goto('http://localhost:5173/not-a-real-page');await p.waitForSelector('.page-intro');assert.ok((await p.locator('.page-intro').innerText()).includes('غير موجودة'));console.log('PASS: 404');
 await c.close();
+for(const lang of ['ar','fr']){
+ const {c,p}=await context({width:375,height:812,lang,theme:lang==='ar'?'light':'dark'})
+ await ready(p)
+ const lead=p.locator('.article-card--lead')
+ const before=await lead.boundingBox()
+ await p.locator('.mobile-menu-button').click()
+ const sheet=await p.locator('.sheet').boundingBox()
+ assert.ok(Math.abs(sheet.width-375*.85)<1)
+ assert.ok(Math.abs(sheet.x-(lang==='ar'?375*.15:0))<1)
+ assert.equal((await lead.boundingBox()).y,before.y)
+ assert.equal(await p.evaluate(()=>getComputedStyle(document.body).overflow),'hidden')
+ await p.keyboard.press('Escape')
+ await p.locator('.sheet').waitFor({state:'hidden'})
+ await p.locator('.search-button').click()
+ const query=p.locator('.quick-search input')
+ await query.fill(lang==='ar'?'نواكشوط':'Nouakchott')
+ await p.locator('.quick-search .article-card').first().waitFor()
+ await p.locator('.clear').click()
+ assert.equal(await query.inputValue(),'')
+ await p.keyboard.press('Escape')
+ await p.locator('.more-trigger').click()
+ await p.locator('.more-links a[href="/category/sports"]').click()
+ await p.waitForURL('**/category/sports')
+ await p.locator('.more-links').waitFor({state:'hidden'})
+ await p.locator('.footer-folds button').first().click()
+ await p.locator('.footer-folds a').first().waitFor()
+ await c.close()
+}
+{
+ const {c,p}=await context({width:360,empty:true})
+ await ready(p)
+ await p.locator('.empty-state').waitFor()
+ assert.equal(await p.locator('.breaking-ticker,.article-card,.popular-list').count(),0)
+ await p.route('**/api/public/articles?**',route=>route.fulfill({status:503,json:{},headers:{'Access-Control-Allow-Origin':'*'}}),{times:1})
+ await p.reload()
+ await p.locator('.retry-button').click()
+ await p.locator('.empty-state a').waitFor()
+ await c.close()
+}
+console.log('PASS: mobile menu, focus dismissal, quick search, categories, footer, empty feed and retry')
 let layouts=[];
-for(const width of [320,360,390,412,430,768,1024,1366,1440,1920])for(const theme of ['light','dark'])for(const lang of ['ar','fr']){
+for(const width of [320,360,375,390,412,430,768,1024,1366,1440,1920])for(const theme of ['light','dark'])for(const lang of ['ar','fr']){
  const {c,p}=await context({width,height:844,theme,lang});
  await ready(p);
  const result=await p.evaluate(()=>({width:innerWidth,doc:document.documentElement.scrollWidth,logo:!!document.querySelector('.brand-image'),lang:document.documentElement.lang,theme:document.documentElement.dataset.theme,nav:document.querySelector('.category-nav-inner').scrollWidth}));
@@ -105,7 +145,7 @@ for(const width of [320,360,390,412,430,768,1024,1366,1440,1920])for(const theme
  await c.close();
 }
 const routeChecks=[];
-for(const width of [320,1440])for(const theme of ['light','dark'])for(const lang of ['ar','fr']){
+for(const width of (process.env.FULL_LAYOUT ? [320,360,375,390,412,430,768,1024,1440] : [320,1440]))for(const theme of ['light','dark'])for(const lang of ['ar','fr']){
  const {c,p}=await context({width,height:844,theme,lang,empty:false});
  for(const route of ['/news','/category/national','/article/demo-1','/search?q=archive','/videos','/reports','/programs','/team','/contact','/about','/saved','/not-found']){
   await ready(p,route);

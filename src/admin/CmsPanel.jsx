@@ -1,9 +1,10 @@
+import { optimizePhoto } from "./optimizePhoto";
 import AdsManager from "./AdsManager.jsx";
 import AnalyticsPanel from "./AnalyticsPanel.jsx";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlertCircle, BookOpen, Eye, LayoutDashboard, Check, ChevronDown, Copy, Facebook, Megaphone,
-  FileImage, FilePlus2, ImagePlus, LogOut, Newspaper, Play, Plus,
+  Activity, AlertCircle, BookOpen, Eye, LayoutDashboard, Check, Copy, Facebook, Megaphone,
+  FileImage, ImagePlus, LogOut, Newspaper, Plus,
   RefreshCw, Save, Shield, Trash2, UploadCloud, Users, Video, X
 } from "lucide-react";
 
@@ -46,7 +47,7 @@ function explainError(error) {
     senior_editor_permission_required: "هذه العملية تحتاج صلاحية رئيس التحرير أو المدير.",
     media_in_use: "لا يمكن حذف هذا الملف لأنه مستخدم في مقال أو صورة عضو من الطاقم.",
     media_file_too_large: "حجم الصورة يتجاوز 12 ميغابايت.",
-    unsupported_media_type: "نوع الملف غير مدعوم. ارفع صورة بصيغة JPG أو PNG أو WebP أو GIF.",
+    unsupported_media_type: "نوع الملف غير مدعوم. ارفع صورة بصيغة JPG أو PNG أو WebP أو AVIF أو GIF.",
     invalid_video_url: "رابط الفيديو غير مدعوم. استخدم رابط YouTube أو Vimeo أو Facebook.",
     video_article_required: "اختر المقال المرتبط بالفيديو.",
     facebook_app_credentials_invalid: "تحقق من رقم تطبيق Meta والمفتاح السري.",
@@ -123,6 +124,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   const [articleForm, setArticleForm] = useState(EMPTY_ARTICLE);
   const [videoId, setVideoId] = useState("");
   const [videoForm, setVideoForm] = useState({ articleId: "", externalUrl: "", title: "" });
+  const [compressPhoto,setCompressPhoto] = useState(false);
   const [mediaFile, setMediaFile] = useState(null);
   const [mediaAltAr, setMediaAltAr] = useState("");
   const [mediaAltFr, setMediaAltFr] = useState("");
@@ -335,14 +337,17 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
     if (!mediaFile) { setError("اختر صورة أولاً."); return; }
     setBusy(true); setError(""); setNotice("");
     try {
+      const uploadForm = event.currentTarget;
+      const file = compressPhoto ? await optimizePhoto(mediaFile) : mediaFile;
       const form = new FormData();
-      form.append("file", mediaFile);
+      form.append("file", file);
       form.append("altAr", mediaAltAr);
       form.append("altFr", mediaAltFr);
       await apiRequest("/api/admin/media", { method: "POST", body: form });
       setMediaFile(null); setMediaAltAr(""); setMediaAltFr("");
-      event.currentTarget.reset();
-      setNotice("تم رفع الصورة وحفظها في مكتبة الوسائط.");
+      uploadForm.reset();
+      setCompressPhoto(false);
+      setNotice(file === mediaFile ? "تم رفع الصورة وحفظها في مكتبة الوسائط." : "تم رفع نسخة WebP مضغوطة إلى مكتبة الوسائط.");
       await loadMedia();
     } catch (requestError) { setError(explainError(requestError)); }
     finally { setBusy(false); }
@@ -585,7 +590,11 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
         <div className="cms-content-grid">
           <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">رفع الصور</span><h2>إضافة ملف إلى المكتبة</h2></div><UploadCloud size={22} /></div>
             <form className="cms-form" onSubmit={uploadMedia}>
-              <label className="cms-file-picker"><input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(e) => setMediaFile(e.target.files?.[0] || null)} required /><ImagePlus size={20} /><span>{mediaFile ? mediaFile.name : "اختر صورة من جهازك"}</span><small>JPG / PNG / WebP / GIF · حتى 12 MB</small></label>
+              <label className="cms-file-picker"><input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={(e) => {setMediaFile(e.target.files?.[0] || null);setCompressPhoto(false)}} required /><ImagePlus size={20} /><span>{mediaFile ? mediaFile.name : "اختر صورة من جهازك"}</span><small>JPG / PNG / WebP / AVIF / GIF · حتى 12 MB</small></label>
+              {mediaFile?.type === "image/jpeg" && <label className="flex items-center gap-2">
+                <input type="checkbox" checked={compressPhoto} onChange={e => setCompressPhoto(e.target.checked)} />
+                رفع نسخة WebP بعرض أو ارتفاع أقصى 1440 بكسل إذا كانت أصغر من الأصل
+              </label>}
               <label>النص البديل بالعربية<input value={mediaAltAr} onChange={(e) => setMediaAltAr(e.target.value)} maxLength={240} /></label>
               <label>Texte alternatif en français<input value={mediaAltFr} onChange={(e) => setMediaAltFr(e.target.value)} maxLength={240} /></label>
               <button className="cms-primary-button" disabled={busy || !mediaFile}><UploadCloud size={16} /> رفع الصورة</button>

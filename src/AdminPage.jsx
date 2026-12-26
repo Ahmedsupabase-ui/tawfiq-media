@@ -1,6 +1,6 @@
 import "./admin/admin.css";
 import { useEffect, useState } from "react";
-import { KeyRound, LockKeyhole, ShieldCheck, UserRound, Sun, Moon } from "lucide-react";
+import { LockKeyhole, Sun, Moon } from "lucide-react";
 import CmsPanel from "./admin/CmsPanel.jsx";
 
 const API_BASE = "https://api.tawfiq-media.net";

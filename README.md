@@ -51,3 +51,10 @@ This branch is a review candidate: do not merge or deploy to production until th
 - `npm run build` creates the public bundle and splits the administration entry into a separate chunk.
 - Optional browser checks: install Playwright locally, run `npx playwright install chromium`, then `node tests/browser-preview.test.mjs`. You can supply `CHROMIUM_PATH` or `PLAYWRIGHT_MODULE` to use an existing browser installation. The harness intercepts API and asset requests; it never publishes fixtures or writes production analytics. The screenshots and layout results are stored in the ignored `.preview/` directory.
 - The optional `PREVIEW_FIXTURES` directory is not part of the production build. The data in tests is synthetic and exists solely for verification.
+
+## Public interface checks
+
+- Run `npm run typecheck` for the new TypeScript components, `npm run lint` for the frontend and tests plus Worker syntax, then `npm test` and `npm run build`.
+- Use `FULL_LAYOUT=1 node tests/browser-preview.test.mjs` after building to include all nine viewport widths in the inner-page matrix. The browser setup described above also applies to `node tests/admin-preview.test.mjs`.
+- The public layout lives in `src/components/Chrome.tsx`, story rendering in `src/components/news.tsx`, shared shadcn/ui primitives in `src/components/ui`, and the deferred Embla carousel in `src/components/Rail.tsx`. Keep the home request in `index.html` in sync with the feed in `src/App.jsx`.
+- JPEG conversion to WebP in the media library is optional. It only affects the new file selected for upload. Existing R2 objects and the API contract remain unchanged.

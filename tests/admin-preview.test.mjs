@@ -57,6 +57,29 @@ await p.reload();await p.getByRole('button',{name:'استعادة',exact:true}).
 assert.equal(await p.getByLabel('العنوان بالعربية').inputValue(),'عنوان مسودة اختبار');
 assert.equal(await p.getByLabel('نص المقال بالعربية').inputValue(),'مسودة للاختبار لا ترسل إلى الخادم');
 await p.getByRole('button',{name:'الوضع الفاتح'}).click();assert.equal(await p.locator('html').getAttribute('data-theme'),'light');await c.close();
+const media=await setup(390,'light');
+await media.p.getByRole('navigation',{name:'أقسام الإدارة'}).getByRole('button',{name:'مكتبة الوسائط',exact:true}).click();
+const sample=await media.p.evaluate(()=>{
+ const canvas=document.createElement('canvas')
+ canvas.width=2000;canvas.height=1200
+ const ctx=canvas.getContext('2d')
+ ctx.fillStyle='#080d46';ctx.fillRect(0,0,2000,1200)
+ return canvas.toDataURL('image/jpeg',.95).split(',')[1]
+})
+const file={name:'preview.jpg',mimeType:'image/jpeg',buffer:Buffer.from(sample,'base64')}
+for(const compress of [true,false]){
+ await media.p.locator('.cms-file-picker input').setInputFiles(file)
+ const toggle=media.p.getByRole('checkbox',{name:/WebP/})
+ assert.equal(await toggle.isChecked(),false)
+ if(compress)await toggle.check()
+ const upload=media.p.waitForRequest(r=>r.url().endsWith('/api/admin/media')&&r.method()==='POST')
+ await media.p.getByRole('button',{name:'رفع الصورة',exact:true}).click()
+ const posted=(await upload).postDataBuffer().toString('latin1')
+ assert.ok(posted.includes(compress?'preview.webp':'preview.jpg'))
+ await media.p.getByText(compress?/تم رفع نسخة/:/تم رفع الصورة/).waitFor()
+}
+await media.c.close()
+console.log('PASS: opt-in WebP and unchanged JPEG submitted to local mock')
 const limited=await setup(390,'light','journalist');
 assert.equal(await limited.p.getByRole('button',{name:'حسابات الفريق'}).count(),0);
 assert.equal(await limited.p.getByRole('navigation',{name:'أقسام الإدارة'}).getByRole('button',{name:'فيسبوك',exact:true}).count(),0);
