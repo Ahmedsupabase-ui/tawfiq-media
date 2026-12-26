@@ -154,3 +154,79 @@ body { color: var(--ui-text); }
 @media (max-width: 760px) {
   .news-intro-center { min-height: 96px; }
 }
+
+/* Public newspaper edition */
+:root[data-theme] .app-shell {
+  --ui-text:#19221f; --ui-muted:#505d57; --ui-surface:#fffefa; --ui-subtle:#f2f2eb;
+  --ui-border:#d2d6ce; --ui-accent:#006149;
+  --brand-midnight:var(--ui-text); --brand-royal:var(--ui-accent);
+  --brand-electric:var(--ui-accent); --brand-soft:var(--ui-subtle);
+  --navy:var(--ui-text); --muted:var(--ui-muted); --line:var(--ui-border);
+  background:var(--ui-surface); color:var(--ui-text);
+}
+:root[data-theme=dark] .app-shell {
+  --ui-text:#f4f3ec; --ui-muted:#bdc6c1; --ui-surface:#141716;
+  --ui-subtle:#202522; --ui-border:#39423e; --ui-accent:#82d7b4;
+}
+.app-shell .topline,.app-shell .site-footer { background:#102e26; color:white }
+.app-shell .site-header,.app-shell .nav-wrap {background:var(--ui-surface);box-shadow:none;border-color:var(--ui-border)}
+.app-shell .site-header {border-bottom:2px solid var(--ui-text)}
+.app-shell .site-header .brand-image {--brand-logo-color:var(--ui-text)}
+.app-shell .site-header .brand-image::after {background:var(--ui-text);animation:pressCopy 1s ease-out both}
+@keyframes pressCopy {from {clip-path:inset(0 100% 0 0)} to {clip-path:inset(0)}}
+.app-shell :is(.mobile-menu-button,.search-button,.nav-contact,.nav-item,.section-back,.article-back,.article-share-actions a,.article-share-actions button) {background:transparent;color:var(--ui-text);box-shadow:none;border:0;border-radius:0}
+.app-shell .nav-item.active,.app-shell .nav-contact,.app-shell .section-back {color:var(--ui-accent)}
+.app-shell .nav-item.active:after {background:var(--ui-accent)}
+.app-shell .section-back {margin:0 0 14px;padding:0}
+.press-banner,.press-ident {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.press-banner {padding-block:18px;border-bottom:1px solid var(--ui-border);margin-top:14px}
+.press-banner h1 {font-size:clamp(18px,3vw,34px);font-weight:800;line-height:1.6}
+.press-ident {color:var(--ui-accent);font-size:16px}
+.press-ident .news-intro-symbol {width:44px;height:44px;flex:none;background:currentColor;filter:none;animation:pressSpin 1.6s ease-out both}
+@keyframes pressSpin {from {transform:rotate(-120deg)} to {transform:rotate(0)}}
+.app-shell .latest-section {padding:22px 0;border:0}
+.app-shell .section-heading,.app-shell .category-section>div:first-child {border-bottom:2px solid var(--ui-text);margin:0;padding-bottom:9px}
+.app-shell .section-heading h2:before {display:none}
+.app-shell .section-heading h2,.app-shell .category-section h2 {font-size:clamp(21px,2.5vw,28px);line-height:1.6;letter-spacing:normal;color:var(--ui-text)}
+.app-shell .category-section {padding:8px 0 42px}
+.editorial-category-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:32px}
+.app-shell .editorial-category-grid .editorial-category {display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:56px;padding:9px 0;border:0;border-bottom:1px solid var(--ui-border);background:none;border-radius:0;text-align:start}
+.app-shell .editorial-category strong {font-size:17px;line-height:1.7;margin:0;font-weight:700}
+.app-shell .editorial-category svg,.app-shell .editorial-category:hover strong {color:var(--ui-accent)}
+.app-shell .page-intro {background:none;box-shadow:none;border:0;border-bottom:2px solid var(--ui-text);border-radius:0;max-width:none;padding:0 0 15px;margin:0 0 18px}
+.app-shell .page-intro h1 {color:var(--ui-text);letter-spacing:normal;line-height:1.55;margin:0;font-size:clamp(26px,4vw,40px)}
+.app-shell .page-intro p {color:var(--ui-text);max-width:68ch;font-size:18px;line-height:2;margin:14px 0 0}
+.app-shell .inner-page {min-height:48vh;padding-top:25px}
+.app-shell :is(.empty-state,.feed-status) {background:none;border:0;min-height:125px;padding:24px 0;align-items:flex-start;text-align:start;color:var(--ui-muted)}
+.app-shell .empty-state-icon {display:none}
+.app-shell .empty-state h3 {font-size:18px}
+.app-shell .empty-state p {font-size:15px}
+.app-shell :is(.team-card,.contact-card,.article-card,.video-card,.article-detail) {border:0;border-radius:0;box-shadow:none;background:transparent;transform:none}
+.app-shell .team-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:0 28px}
+.app-shell .team-card {display:grid;grid-template-columns:54px 1fr;gap:2px 16px;align-items:center;text-align:start;border-bottom:1px solid var(--ui-border);padding:18px 0}
+.app-shell .team-avatar {grid-row:1/3;width:54px;height:54px;margin:0;background:var(--ui-subtle);color:var(--ui-accent)}
+.app-shell .team-card :is(h2,p) {grid-column:2;margin:0;color:var(--ui-text);font-size:17px}
+.app-shell .team-card p {font-size:15px;color:var(--ui-muted)}
+.app-shell .article-grid {padding-top:18px}
+.app-shell .article-card {border-bottom:1px solid var(--ui-border)}
+.app-shell .article-card-content {padding-inline:10px}
+.app-shell .article-card-image,.app-shell .article-cover {border-radius:0}
+.app-shell .article-detail {padding-inline:0}
+.app-shell :is(.article-category,.contact-icon,.article-card-placeholder,.search-result-placeholder) {background:var(--ui-subtle);color:var(--ui-accent);border-radius:0}
+.app-shell .contact-card {padding-inline:0;border-bottom:1px solid var(--ui-border)}
+.app-shell .contact-card strong {font-size:17px}
+.app-shell .contact-detail,.app-shell .article-detail-meta {color:var(--ui-muted);font-size:14px}
+.app-shell .video-card-copy button,.app-shell .footer-contact svg {color:var(--ui-accent)}
+.app-shell .footer-contact svg {color:#b7decb}
+.app-shell .footer-bottom {color:#d4ddd7}
+.app-shell .breaking-ticker {margin-bottom:0}
+@media(max-width:760px){
+ .press-banner {margin-top:0;padding-block:13px}
+ .press-ident strong {display:none}
+ .press-ident .news-intro-symbol {width:34px;height:34px}
+ .editorial-category-grid {column-gap:20px}
+ .app-shell .editorial-category strong {font-size:16px}
+ .is-ltr .editorial-category-grid {grid-template-columns:1fr}
+ .app-shell .latest-section {padding-block:16px}
+ .app-shell .section-heading {flex-wrap:wrap;gap:4px}
+}

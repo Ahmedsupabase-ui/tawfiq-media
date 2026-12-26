@@ -128,81 +128,17 @@ const CATEGORY_ICONS = {
 };
 
 function CategoryCard({ category, lang, onSelect }) {
-  const Icon = CATEGORY_ICONS[category.slug] || Newspaper;
   const Arrow = lang === "ar" ? ArrowLeft : ArrowRight;
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-label={category[lang]}
-      className="editorial-category group relative flex min-h-[126px] flex-col items-start justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-start shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-indigo-200 hover:shadow-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100 sm:min-h-[142px] sm:p-5"
-    >
-      <span className="flex w-full items-center justify-between">
-        <span className="grid h-11 w-11 place-items-center rounded-xl bg-indigo-50 text-royal transition-colors duration-200 group-hover:bg-midnight group-hover:text-white">
-          <Icon size={21} strokeWidth={1.8} aria-hidden="true" />
-        </span>
-        <span className="grid h-8 w-8 place-items-center rounded-full bg-slate-50 text-slate-400 transition-all duration-200 group-hover:bg-indigo-50 group-hover:text-royal">
-          <Arrow size={16} aria-hidden="true" />
-        </span>
-      </span>
-      <strong className="relative z-10 mt-5 text-[14px] font-extrabold leading-7 text-midnight sm:text-base">
-        {category[lang]}
-      </strong>
-      <span className="pointer-events-none absolute -bottom-8 -right-7 h-24 w-24 rounded-full bg-indigo-50 opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
-    </button>
-  );
+  return <button className="editorial-category" onClick={onSelect}>
+    <strong>{category[lang]}</strong><Arrow size={17} aria-hidden="true"/>
+  </button>;
 }
 
 function NewsIntroAnimation({ lang }) {
-  const rtl = lang === "ar";
-  const ticker = rtl
-    ? ["أخبار موريتانيا", "تقارير ميدانية", "أخبار دولية", "تغطيات مصورة"]
-    : ["ACTUALITÉS", "REPORTAGES", "INTERNATIONAL", "VIDÉOS"];
-  const waveHeights = [7, 12, 17, 10, 15, 8, 19, 11, 16, 8, 14, 18, 9, 15, 11, 17, 7];
-  return (
-    <div
-      className="news-intro-screen"
-      role="img"
-      aria-label={rtl ? "مقدمة إخبارية متحركة للتوفيق ميديا" : "Animated Tawfiq Media news introduction"}
-    >
-      <div className="news-intro-grid" aria-hidden="true" />
-      <div className="news-intro-light news-intro-light--one" aria-hidden="true" />
-      <div className="news-intro-light news-intro-light--two" aria-hidden="true" />
-
-      <div className="news-intro-topbar" aria-hidden="true">
-        <span className="news-intro-id">TAWFIQ MEDIA <i /> NEWSROOM</span>
-        <span className="news-intro-status"><i /> {rtl ? "التغطية الإخبارية" : "NEWS COVERAGE"}</span>
-      </div>
-
-      <div className="news-intro-center" aria-hidden="true">
-        <div className="news-intro-emblem">
-          <span className="news-intro-orbit news-intro-orbit--outer" />
-          <span className="news-intro-orbit news-intro-orbit--inner" />
-          <span className="news-intro-emblem-glow" />
-          <span className="news-intro-symbol" />
-          <span className="news-intro-scan" />
-        </div>
-        <div className="news-intro-copy">
-          <span className="news-intro-kicker">{rtl ? "التوفيق ميديا تقدم" : "TAWFIQ MEDIA PRESENTS"}</span>
-          <strong>{rtl ? "الخبر أولاً" : "THE NEWS FIRST"}</strong>
-          <span>{rtl ? "نواكب الحدث وننقل الصورة" : "CLOSER TO THE FACTS"}</span>
-        </div>
-      </div>
-
-      <div className="news-intro-footer" aria-hidden="true">
-        <div className="news-intro-wave">
-          {waveHeights.map((height, index) => <i key={index} style={{ "--wave-index": index, "--wave-height": height + "px" }} />)}
-        </div>
-        <span className="news-intro-footer-label">{rtl ? "أخبار · تقارير · تغطيات" : "NEWS · REPORTS · COVERAGE"}</span>
-      </div>
-
-      <div className="news-intro-ticker" aria-hidden="true">
-        <div className="news-intro-ticker-track">
-          {[...ticker, ...ticker].map((item, index) => <span key={index}>{item}<i /></span>)}
-        </div>
-      </div>
-    </div>
-  );
+  return <div className="press-ident" aria-hidden="true">
+    <span className="news-intro-symbol" />
+    <strong>{lang === "ar" ? "الخبر أولاً" : "L’actualité en premier"}</strong>
+  </div>;
 }
 
 function AdSlot({lang,placement}){
@@ -353,7 +289,7 @@ function SectionHeading({ title, action, onAction, lang }) {
 function PageIntro({ title, description, icon: Icon }) {
   return (
     <div className="page-intro">
-      {Icon && <div className="page-intro-icon"><Icon size={26} /></div>}
+
       <h1>{title}</h1>
       {description && <p>{description}</p>}
     </div>
@@ -369,14 +305,9 @@ function HomePage({ lang, copy, setPage }) {
   return (
     <>
       <BreakingTicker articles={breakingArticles} lang={lang} onOpen={setPage} />
-      <section className="hero container">
-        <div className="hero-copy">
-          <h1>{copy.heroTitle}<br /><em>{copy.heroTitleAccent}</em></h1>
-          <p className="hero-description">{copy.heroText}</p>
-        </div>
-        <div className="hero-art news-intro-art" aria-label="Tawfiq Media news intro">
-          <NewsIntroAnimation lang={lang} />
-        </div>
+      <section className="press-banner container">
+        <h1>{copy.heroTitle} {copy.heroTitleAccent}</h1>
+        <NewsIntroAnimation lang={lang} />
       </section>
       <AdSlot lang={lang} placement="home_top" />
 
@@ -400,7 +331,7 @@ function HomePage({ lang, copy, setPage }) {
         <div className="mb-6 flex items-end justify-between border-b border-slate-200 pb-4">
           <h2 className="m-0 text-2xl font-black tracking-tight text-midnight sm:text-3xl">{copy.categories}</h2>
         </div>
-        <div className="editorial-category-grid grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="editorial-category-grid">
           {CATEGORIES.map((item) => (
             <CategoryCard
               key={item.slug}
@@ -414,11 +345,7 @@ function HomePage({ lang, copy, setPage }) {
 
       <AdSlot lang={lang} placement="home_mid" />
 
-      <section className="editorial-strip container">
-        <div className="editorial-strip-icon"><Radio size={26} /></div>
-        <div><span className="eyebrow">TAWFIQ MEDIA</span><h2>{rtl ? "من الخبر إلى الصورة… نضع المعلومة بين يديك." : "De l’information à l’image, au plus près de vous."}</h2></div>
-        <button className="round-arrow" onClick={() => setPage("about")} aria-label={copy.discover}><Arrow size={20} /></button>
-      </section>
+
     </>
   );
 }
@@ -447,7 +374,7 @@ function CategoryPage({ lang, copy, slug, setPage, onBack }) {
       <button
         type="button"
         onClick={onBack}
-        className="mb-7 inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm font-bold text-slate-600 shadow-sm transition hover:border-indigo-200 hover:text-royal"
+        className="section-back mb-7 inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm font-bold text-slate-600 shadow-sm transition hover:border-indigo-200 hover:text-royal"
       >
         {lang === "ar" ? <ArrowRight size={16} /> : <ArrowLeft size={16} />}
         {lang === "ar" ? "كل الأقسام" : "Toutes les rubriques"}
@@ -574,7 +501,7 @@ function TeamPage({ lang, copy }) {
   }, [lang]);
   return (
     <main className="inner-page container">
-      <PageIntro title={copy.teamTitle} icon={Users} />
+      <PageIntro title={copy.team} icon={Users} />
       {status === "loading" && <div className="feed-status" role="status">{lang === "ar" ? "جارٍ تحميل أعضاء الطاقم…" : "Chargement de l’équipe…"}</div>}
       {status === "error" && <EmptyState lang={lang} title={copy.teamError} icon={AlertCircle} />}
       {status === "ready" && !members.length && <EmptyState lang={lang} title={copy.teamEmpty} icon={Users} />}
