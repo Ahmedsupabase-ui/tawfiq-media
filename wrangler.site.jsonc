@@ -19,6 +19,6 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/*", "!/assets/*", "!/fonts/*", "!/tawfiq-*.webp", "!/tawfiq-mark.svg", "!/robots.txt", "!/site.webmanifest"]
+    "run_worker_first": ["/*", "!/", "!/assets/*", "!/fonts/*", "!/tawfiq-*.webp", "!/tawfiq-mark.svg", "!/robots.txt", "!/site.webmanifest"]
   }
 }

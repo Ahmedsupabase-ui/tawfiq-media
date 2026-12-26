@@ -47,7 +47,7 @@ function EmptyState({ lang, title, description, icon: Icon = Newspaper, onRetry 
   return (
     <div className="empty-state">
       <div className="empty-state-icon"><Icon size={25} strokeWidth={1.6} /></div>
-      <h3>{title || (lang === "ar" ? "لا توجد منشورات حالياً" : "Aucune publication pour le moment")}</h3>
+      <h2>{title || (lang === "ar" ? "لا توجد منشورات حالياً" : "Aucune publication pour le moment")}</h2>
       <p>{description || (lang === "ar" ? "سيظهر المحتوى هنا فور نشر مواد جديدة." : "Les contenus apparaîtront ici dès leur publication.")}</p>
       {onRetry && <button className="button-quiet retry-button" onClick={onRetry}>{lang === "ar" ? "إعادة المحاولة" : "Réessayer"}</button>}
     </div>
@@ -322,6 +322,8 @@ function HomePage({ lang, copy, setPage }) {
   useEffect(() => {
     let active = true;
     setPopular([]);setVideos([]);setSections({});setLatestArticles([]);
+    // Prioritize the lead feed and skip secondary requests on the empty homepage.
+    if(status!=="ready"||!articles.length)return;
     getApi("/api/public/articles?language="+lang+"&sort=latest&limit=7").then(data=>{if(active)setLatestArticles(data.articles||[])}).catch(()=>{});
     Promise.all(CATEGORIES.map(c=>getApi("/api/public/articles?language="+lang+"&category="+encodeURIComponent(c.slug)+"&limit=4").then(data=>[c.slug,data.articles||[]]).catch(()=>[c.slug,[]]))).then(rows=>{if(active)setSections(Object.fromEntries(rows))});
     getApi("/api/public/articles?language=" + lang + "&sort=popular&limit=5").then(data => {
@@ -331,7 +333,7 @@ function HomePage({ lang, copy, setPage }) {
       if (active) setVideos((data.videos || []).slice(0, 3));
     }).catch(() => {});
     return () => { active = false; };
-  }, [lang]);
+  }, [lang,status,articles.length]);
   const open = slug => setPage("article:" + slug);
   const lead = articles.find(a => a.is_featured) || articles[0];
   const remaining = articles.filter(a => a.id !== lead?.id);
@@ -718,8 +720,8 @@ function Footer({ lang, copy, setPage }) {
     <footer className="site-footer">
       <div className="container footer-main">
         <div className="footer-brand"><BrandMark inverse /><div className="footer-socials"><a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook /></a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle /></a></div></div>
-        <div className="footer-links"><h3>{rtl ? "روابط الموقع" : "Navigation"}</h3>{NAVIGATION.map((item) => <PageLink key={item.id} page={item.id} onNavigate={navigate}>{item[lang]}</PageLink>)}</div>
-        <div className="footer-contact"><h3>{copy.contact}</h3><a href={BRAND.facebook} target="_blank" rel="noreferrer"><Facebook size={16} /> Facebook</a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer"><MessageCircle size={16} /> WhatsApp</a><a href={"tel:" + BRAND.phoneInternational}><Phone size={16} /> <span dir="ltr">{BRAND.phone}</span></a></div>
+        <div className="footer-links"><h2>{rtl ? "روابط الموقع" : "Navigation"}</h2>{NAVIGATION.map((item) => <PageLink key={item.id} page={item.id} onNavigate={navigate}>{item[lang]}</PageLink>)}</div>
+        <div className="footer-contact"><h2>{copy.contact}</h2><a href={BRAND.facebook} target="_blank" rel="noreferrer"><Facebook size={16} /> Facebook</a><a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer"><MessageCircle size={16} /> WhatsApp</a><a href={"tel:" + BRAND.phoneInternational}><Phone size={16} /> <span dir="ltr">{BRAND.phone}</span></a></div>
       </div>
       <div className="container footer-bottom"><span>© {new Date().getFullYear()} TAWFIQ MEDIA. {copy.rights}.</span></div>
     </footer>
