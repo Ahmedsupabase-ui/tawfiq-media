@@ -1,3 +1,4 @@
+import "./admin/admin.css";
 import { useEffect, useState } from "react";
 import { KeyRound, LockKeyhole, ShieldCheck, UserRound } from "lucide-react";
 import CmsPanel from "./admin/CmsPanel.jsx";

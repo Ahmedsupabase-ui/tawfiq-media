@@ -1437,7 +1437,7 @@ export default {
     if (url.pathname === "/api/public/videos" && request.method === "GET") {
       const language = url.searchParams.get("language") === "fr" ? "fr" : "ar";
       const result = await env.DB.prepare(
-        "SELECT v.id, v.provider, v.external_url, v.external_id, v.title, v.created_at, a.slug AS article_slug, " +
+        "SELECT v.id, v.provider, v.external_url, v.external_id, v.title, v.created_at, a.slug AS article_slug, a.cover_media_id, " +
         "COALESCE(selected.title, fallback.title) AS article_title " +
         "FROM videos v JOIN articles a ON a.id=v.article_id AND a.status='published' " +
         "LEFT JOIN article_translations selected ON selected.article_id=a.id AND selected.language=? " +
@@ -1448,6 +1448,7 @@ export default {
         const isLocal = String(video.external_url || "").startsWith("/api/media/");
         return {
           ...video,
+          cover_image_url: video.cover_media_id?new URL("/api/media/"+encodeURIComponent(video.cover_media_id),request.url).toString():null,
           is_local: isLocal,
           video_url: isLocal ? new URL(video.external_url, request.url).toString() : null
         };
@@ -1458,6 +1459,7 @@ export default {
 
 
 
+    // Public archive filtering: parameterized, published-only and independent of pagination.
     const publicArticlePath = url.pathname.match(/^\/api\/public\/articles(?:\/([^/]+))?$/);
     if (publicArticlePath && request.method === "GET") {
       const language = url.searchParams.get("language") === "fr" ? "fr" : "ar";
@@ -1465,18 +1467,20 @@ export default {
       const categorySlug = url.searchParams.get("category");
       if (slug) {
         const article = await env.DB.prepare(
-          "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.cover_media_id," +
+          "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.updated_at,a.cover_media_id,au.display_name AS author_name," +
+          "COALESCE(CASE WHEN ?='fr' THEN m.alt_fr ELSE m.alt_ar END,m.alt_ar,m.alt_fr) AS cover_alt," +
+          "COALESCE(selected.seo_title,fallback.seo_title) AS seo_title,COALESCE(selected.seo_description,fallback.seo_description) AS seo_description," +
           "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr," +
           "COALESCE(selected.title,fallback.title) AS title," +
           "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt," +
           "COALESCE(selected.body,fallback.body) AS body," +
           "COALESCE(selected.language,fallback.language) AS content_language " +
-          "FROM articles a LEFT JOIN categories c ON c.id=a.category_id " +
+          "FROM articles a LEFT JOIN categories c ON c.id=a.category_id LEFT JOIN authors au ON au.id=a.author_id LEFT JOIN media m ON m.id=a.cover_media_id " +
           "LEFT JOIN article_translations selected ON selected.article_id=a.id AND selected.language=? " +
           "LEFT JOIN article_translations fallback ON fallback.article_id=a.id AND fallback.language='ar' " +
           "WHERE a.status='published' AND a.slug=? " +
           "AND (selected.article_id IS NOT NULL OR fallback.article_id IS NOT NULL) LIMIT 1"
-        ).bind(language,slug).first();
+        ).bind(language,language,slug).first();
         if (!article) return json({error:"article_not_found"},404,corsOrigin);
         const coverImageUrl = article.cover_media_id
           ? new URL("/api/media/" + encodeURIComponent(article.cover_media_id), request.url).toString()
@@ -1498,24 +1502,50 @@ export default {
       const limit=Number.isFinite(rawLimit)?Math.min(Math.max(rawLimit,1),50):12;
       const rawOffset=Number.parseInt(url.searchParams.get("offset")||"0",10);
       const offset=Number.isFinite(rawOffset)?Math.min(Math.max(rawOffset,0),1000000):0;
-      const categoryFilter=categorySlug?" AND c.slug = ?":"";
+      const filters=[];
+      const bindings=[language];
+      if(categorySlug){filters.push("c.slug = ?");bindings.push(categorySlug)}
+      const from=url.searchParams.get("from"),to=url.searchParams.get("to");
+      if(from && !/^\d{4}-\d{2}-\d{2}$/.test(from) || to && !/^\d{4}-\d{2}-\d{2}$/.test(to))return json({error:"invalid_date"},400,corsOrigin);
+      if(from){filters.push("date(a.published_at)>=?");bindings.push(from)}
+      if(to){filters.push("date(a.published_at)<=?");bindings.push(to)}
+      const type=url.searchParams.get("type");
+      if(type==="video")filters.push("EXISTS (SELECT 1 FROM videos v WHERE v.article_id=a.id)");
+      if(type==="article")filters.push("NOT EXISTS (SELECT 1 FROM videos v WHERE v.article_id=a.id)");
+      const q=String(url.searchParams.get("q")||"").trim().slice(0,150);
+      const accents={"أ":"ا","إ":"ا","آ":"ا","ٱ":"ا","ى":"ي","ؤ":"و","ئ":"ي","ـ":"","َ":"","ً":"","ُ":"","ٌ":"","ِ":"","ٍ":"","ْ":"","ّ":"","ٰ":"","é":"e","è":"e","ê":"e","ë":"e","à":"a","â":"a","î":"i","ï":"i","ô":"o","ù":"u","û":"u","ü":"u","ç":"c","œ":"oe"};
+      const normalize=value=>Array.from(value.normalize("NFC").toLowerCase(),char=>accents[char]??char).join("");
+      if(q){
+        // SQLite's lower() handles ASCII only. Normalize common upper-case French accents too.
+        let expr="lower(COALESCE(t.title,'') || ' ' || COALESCE(t.excerpt,'') || ' ' || COALESCE(t.body,''))";
+        for(const [source,replacement] of Object.entries(accents)){
+          expr="replace("+expr+",'"+source+"','"+replacement+"')";
+          if(source.toUpperCase()!==source)expr="replace("+expr+",'"+source.toUpperCase()+"','"+replacement+"')";
+        }
+        for(const term of normalize(q).split(/\s+/).filter(Boolean).slice(0,8)){
+          filters.push("EXISTS (SELECT 1 FROM article_translations t WHERE t.article_id=a.id AND "+expr+" LIKE ? ESCAPE '!')");
+          bindings.push("%"+term.replace(/[!%_]/g,char=>"!"+char)+"%");
+        }
+      }
+      const sort=url.searchParams.get("sort");
+      const popular=sort==="popular";
+      const views=popular?"COALESCE((SELECT SUM(p.views) FROM page_views p WHERE p.page_path='/article/'||a.slug AND p.view_date>=date('now','-29 days')),0)":"0";
+      if(popular)filters.push(views+">0");
+      const ordering=popular?"views DESC,a.published_at DESC,a.id DESC":sort==="latest"||q?"a.published_at DESC,a.id DESC":"a.is_breaking DESC,a.is_featured DESC,a.published_at DESC,a.id DESC";
       const sql=
         "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.cover_media_id,"+
         "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr,"+
         "COALESCE(selected.title,fallback.title) AS title,"+
         "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt,"+
         "COALESCE(selected.language,fallback.language) AS content_language,"+
-        "(SELECT COUNT(*) FROM videos v WHERE v.article_id=a.id) AS video_count "+
+        "(SELECT COUNT(*) FROM videos v WHERE v.article_id=a.id) AS video_count,"+views+" AS views "+
         "FROM articles a LEFT JOIN categories c ON c.id=a.category_id "+
         "LEFT JOIN article_translations selected ON selected.article_id=a.id AND selected.language=? "+
         "LEFT JOIN article_translations fallback ON fallback.article_id=a.id AND fallback.language='ar' "+
         "WHERE a.status='published' AND (selected.article_id IS NOT NULL OR fallback.article_id IS NOT NULL)"+
-        categoryFilter+
-        " ORDER BY a.is_breaking DESC,a.is_featured DESC,a.published_at DESC,a.id DESC LIMIT ? OFFSET ?";
-      const query=env.DB.prepare(sql);
-      const result=categorySlug
-        ?await query.bind(language,categorySlug,limit+1,offset).all()
-        :await query.bind(language,limit+1,offset).all();
+        (filters.length?" AND "+filters.join(" AND "):"")+
+        " ORDER BY "+ordering+" LIMIT ? OFFSET ?";
+      const result=await env.DB.prepare(sql).bind(...bindings,limit+1,offset).all();
       const rows=result.results||[];
       const hasMore=rows.length>limit;
       const articles=rows.slice(0,limit).map((article)=>({

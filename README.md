@@ -42,3 +42,12 @@ npm run preview
 - `migrations/`: تغييرات قاعدة بيانات D1.
 
 لا تُدرج بيانات دخول أو مفاتيح سرية داخل ملفات GitHub. أضف أسرار التشغيل من Cloudflare Secrets فقط.
+
+## Editorial preview candidate
+
+This branch is a review candidate: do not merge or deploy to production until the visual direction has been approved and the remaining administration, accessibility, SEO and performance checks have been completed.
+
+- `npm test` runs the public Worker against an isolated, in-memory SQLite database (Node 22+). No connection to production D1 or R2 is used.
+- `npm run build` creates the public bundle and splits the administration entry into a separate chunk.
+- Optional browser checks: install Playwright locally, run `npx playwright install chromium`, then `node tests/browser-preview.test.mjs`. You can supply `CHROMIUM_PATH` or `PLAYWRIGHT_MODULE` to use an existing browser installation. The harness intercepts API and asset requests; it never publishes fixtures or writes production analytics. The screenshots and layout results are stored in the ignored `.preview/` directory.
+- The optional `PREVIEW_FIXTURES` directory is not part of the production build. The data in tests is synthetic and exists solely for verification.
