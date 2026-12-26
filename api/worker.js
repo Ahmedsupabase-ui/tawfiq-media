@@ -1544,15 +1544,23 @@ export default {
       const q=String(url.searchParams.get("q")||"").trim().slice(0,150);
       const accents={"أ":"ا","إ":"ا","آ":"ا","ٱ":"ا","ى":"ي","ؤ":"و","ئ":"ي","ـ":"","َ":"","ً":"","ُ":"","ٌ":"","ِ":"","ٍ":"","ْ":"","ّ":"","ٰ":"","é":"e","è":"e","ê":"e","ë":"e","à":"a","â":"a","î":"i","ï":"i","ô":"o","ù":"u","û":"u","ü":"u","ç":"c","œ":"oe"};
       const normalize=value=>Array.from(value.normalize("NFC").toLowerCase(),char=>accents[char]??char).join("");
+      let searchCte="";
       if(q){
-        // SQLite's lower() handles ASCII only. Normalize common upper-case French accents too.
-        let expr="lower(COALESCE(t.title,'') || ' ' || COALESCE(t.excerpt,'') || ' ' || COALESCE(t.body,''))";
-        for(const [source,replacement] of Object.entries(accents)){
-          expr="replace("+expr+",'"+source+"','"+replacement+"')";
-          if(source.toUpperCase()!==source)expr="replace("+expr+",'"+source.toUpperCase()+"','"+replacement+"')";
+        // D1 caps expression depth at 100. Materialized stages avoid nested
+        // normalization exceeding that limit and reuse the normalized text for every term.
+        const replacements=Object.entries(accents).flatMap(([a,b])=>a.toUpperCase()!==a?[[a,b],[a.toUpperCase(),b]]:[[a,b]]);
+        const stages=["search_stage_0 AS MATERIALIZED (SELECT t.article_id,lower(COALESCE(t.title,'') || ' ' || COALESCE(t.excerpt,'') || ' ' || COALESCE(t.body,'')) AS normalized FROM article_translations t JOIN articles p ON p.id=t.article_id AND p.status='published')"];
+        let source="search_stage_0";
+        for(let i=0;i<replacements.length;i+=8){
+          let expr="normalized";
+          for(const [a,b] of replacements.slice(i,i+8))expr="replace("+expr+",'"+a+"','"+b+"')";
+          const next="search_stage_"+(i/8+1);
+          stages.push(next+" AS MATERIALIZED (SELECT article_id,"+expr+" AS normalized FROM "+source+")");
+          source=next;
         }
+        searchCte="WITH "+stages.join(",")+" ";
         for(const term of normalize(q).split(/\s+/).filter(Boolean).slice(0,8)){
-          filters.push("EXISTS (SELECT 1 FROM article_translations t WHERE t.article_id=a.id AND "+expr+" LIKE ? ESCAPE '!')");
+          filters.push("EXISTS (SELECT 1 FROM "+source+" t WHERE t.article_id=a.id AND t.normalized LIKE ? ESCAPE '!')");
           bindings.push("%"+term.replace(/[!%_]/g,char=>"!"+char)+"%");
         }
       }
@@ -1561,7 +1569,7 @@ export default {
       const views=popular?"COALESCE((SELECT SUM(p.views) FROM page_views p WHERE p.page_path='/article/'||a.slug AND p.view_date>=date('now','-29 days')),0)":"0";
       if(popular)filters.push(views+">0");
       const ordering=popular?"views DESC,a.published_at DESC,a.id DESC":sort==="latest"||q?"a.published_at DESC,a.id DESC":"a.is_breaking DESC,a.is_featured DESC,a.published_at DESC,a.id DESC";
-      const sql=
+      const sql=searchCte+
         "SELECT a.id,a.slug,a.is_breaking,a.is_featured,a.published_at,a.cover_media_id,"+
         "c.slug AS category_slug,c.name_ar AS category_ar,c.name_fr AS category_fr,"+
         "COALESCE(selected.title,fallback.title) AS title,"+
