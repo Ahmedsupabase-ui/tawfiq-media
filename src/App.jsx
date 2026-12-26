@@ -3,7 +3,7 @@ import {
   ArrowLeft, ArrowRight, ArrowUpLeft, BookOpen, Clapperboard, Copy,
   Facebook, FileText, Flag, Globe2, GraduationCap, Landmark, Menu, MessageCircle,
   Newspaper, Palette, Phone, Play, Radio, Search, TrendingUp, Trophy, Users,
-  UserRound, X, Clock, AlertCircle
+  UserRound, X, Clock, AlertCircle, Sun, Moon
 } from "lucide-react";
 import { BRAND, CATEGORIES, COPY, NAVIGATION } from "./data/site.js";
 import AdminPage from "./AdminPage.jsx";
@@ -28,19 +28,21 @@ function BrandMark({ compact = false, inverse = false }) {
 
 function formatDate(value, lang) {
   if (!value) return "";
-  const date = new Date(String(value).replace(" ", "T") + (String(value).endsWith("Z") ? "" : "Z"));
+  const raw = String(value).replace(" ", "T");
+  const date = new Date(raw + (/Z$|[+-]\d{2}:?\d{2}$/.test(raw) ? "" : "Z"));
   if (Number.isNaN(date.getTime())) return String(value);
   return new Intl.DateTimeFormat(lang === "ar" ? "ar-MR" : "fr-FR", {
     year: "numeric", month: "long", day: "numeric"
   }).format(date);
 }
 
-function EmptyState({ lang, title, description, icon: Icon = Newspaper }) {
+function EmptyState({ lang, title, description, icon: Icon = Newspaper, onRetry }) {
   return (
     <div className="empty-state">
       <div className="empty-state-icon"><Icon size={25} strokeWidth={1.6} /></div>
       <h3>{title || (lang === "ar" ? "لا توجد منشورات حالياً" : "Aucune publication pour le moment")}</h3>
       <p>{description || (lang === "ar" ? "سيظهر المحتوى هنا فور نشر مواد جديدة." : "Les contenus apparaîtront ici dès leur publication.")}</p>
+      {onRetry && <button className="button-quiet retry-button" onClick={onRetry}>{lang === "ar" ? "إعادة المحاولة" : "Réessayer"}</button>}
     </div>
   );
 }
@@ -48,6 +50,7 @@ function EmptyState({ lang, title, description, icon: Icon = Newspaper }) {
 function useArticles(lang, category, limit = 30) {
   const [articles, setArticles] = useState([]);
   const [status, setStatus] = useState("loading");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     setStatus("loading");
@@ -61,8 +64,8 @@ function useArticles(lang, category, limit = 30) {
       })
       .catch(() => { if (active) setStatus("error"); });
     return () => { active = false; };
-  }, [lang, category, limit]);
-  return { articles, status };
+  }, [lang, category, limit, attempt]);
+  return { articles, status, retry: () => setAttempt(n => n + 1) };
 }
 
 function ArticleCard({ article, lang, onOpen, compact = false }) {
@@ -132,7 +135,7 @@ function CategoryCard({ category, lang, onSelect }) {
       type="button"
       onClick={onSelect}
       aria-label={category[lang]}
-      className="group relative flex min-h-[126px] flex-col items-start justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-start shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-indigo-200 hover:shadow-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100 sm:min-h-[142px] sm:p-5"
+      className="editorial-category group relative flex min-h-[126px] flex-col items-start justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-start shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-indigo-200 hover:shadow-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100 sm:min-h-[142px] sm:p-5"
     >
       <span className="flex w-full items-center justify-between">
         <span className="grid h-11 w-11 place-items-center rounded-xl bg-indigo-50 text-royal transition-colors duration-200 group-hover:bg-midnight group-hover:text-white">
@@ -215,6 +218,7 @@ function ArticleCollection({ lang, category, onOpen, icon: Icon = Newspaper }) {
   const PAGE_SIZE = 12;
   const [articles, setArticles] = useState([]);
   const [status, setStatus] = useState("loading");
+  const [attempt, setAttempt] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(false);
@@ -242,7 +246,7 @@ function ArticleCollection({ lang, category, onOpen, icon: Icon = Newspaper }) {
       })
       .catch(() => { if (active && requestKeyRef.current === key) setStatus("error"); });
     return () => { active = false; };
-  }, [lang, category]);
+  }, [lang, category, attempt]);
 
   async function loadMore() {
     if (loadingMore || !hasMore) return;
@@ -265,8 +269,8 @@ function ArticleCollection({ lang, category, onOpen, icon: Icon = Newspaper }) {
     }
   }
 
-  if (status === "loading") return <div className="feed-status">{lang === "ar" ? "جارٍ تحميل المواد الصحفية…" : "Chargement des publications…"}</div>;
-  if (status === "error") return <EmptyState lang={lang} title={lang === "ar" ? "تعذر تحميل المحتوى" : "Impossible de charger le contenu"} description={lang === "ar" ? "تحقق من الاتصال ثم أعد المحاولة." : "Vérifiez votre connexion puis réessayez."} icon={AlertCircle} />;
+  if (status === "loading") return <div className="feed-status" role="status">{lang === "ar" ? "جارٍ تحميل المواد الصحفية…" : "Chargement des publications…"}</div>;
+  if (status === "error") return <EmptyState lang={lang} title={lang === "ar" ? "تعذر تحميل المحتوى" : "Impossible de charger le contenu"} description={lang === "ar" ? "تحقق من الاتصال ثم أعد المحاولة." : "Vérifiez votre connexion puis réessayez."} icon={AlertCircle} onRetry={() => setAttempt(n => n + 1)} />;
   if (!articles.length) return <EmptyState lang={lang} icon={Icon} />;
 
   return (
@@ -311,7 +315,7 @@ function VideosPage({ lang, onOpen }) {
       .catch(() => { if (active) setStatus("error"); });
     return () => { active = false; };
   }, [lang]);
-  if (status === "loading") return <div className="feed-status">{lang === "ar" ? "جارٍ تحميل الفيديوهات…" : "Chargement des vidéos…"}</div>;
+  if (status === "loading") return <div className="feed-status" role="status">{lang === "ar" ? "جارٍ تحميل الفيديوهات…" : "Chargement des vidéos…"}</div>;
   if (status === "error") return <EmptyState lang={lang} title={lang === "ar" ? "تعذر تحميل الفيديوهات" : "Impossible de charger les vidéos"} icon={AlertCircle} />;
   if (!videos.length) return <EmptyState lang={lang} icon={Play} />;
   return (
@@ -359,9 +363,9 @@ function PageIntro({ title, description, icon: Icon }) {
 function HomePage({ lang, copy, setPage }) {
   const rtl = lang === "ar";
   const Arrow = rtl ? ArrowLeft : ArrowRight;
-  const { articles, status } = useArticles(lang, null, 12);
+  const { articles, status, retry } = useArticles(lang, null, 12);
   const breakingArticles = articles.filter((article) => article.is_breaking);
-  const latestArticles = articles.slice(0, 3);
+  const latestArticles = articles.slice(0, 6);
   return (
     <>
       <BreakingTicker articles={breakingArticles} lang={lang} onOpen={setPage} />
@@ -376,11 +380,27 @@ function HomePage({ lang, copy, setPage }) {
       </section>
       <AdSlot lang={lang} placement="home_top" />
 
+      <section className="latest-section">
+        <div className="container">
+          <SectionHeading title={copy.latest} action={copy.allNews} onAction={() => setPage("news")} lang={lang} />
+          {status === "loading" && <div className="feed-status" role="status">{rtl ? "جارٍ تحميل آخر الأخبار…" : "Chargement des dernières actualités…"}</div>}
+          {status === "error" && <EmptyState lang={lang} title={rtl ? "تعذر تحميل الأخبار" : "Impossible de charger les actualités"} icon={AlertCircle} onRetry={retry} />}
+          {status === "ready" && (latestArticles.length ? (
+            <div className="article-grid">{latestArticles.map((article) => <ArticleCard key={article.id} article={article} lang={lang} onOpen={(slug) => setPage("article:" + slug)} />)}</div>
+          ) : (
+            <EmptyState
+              lang={lang}
+              title={rtl ? "لا توجد أخبار منشورة حاليًا" : "Aucune actualité publiée"}
+              description={rtl ? "تابع الأقسام التحريرية لاكتشاف المواد الجديدة فور نشرها." : "Parcourez nos rubriques pour retrouver les nouvelles publications dès leur mise en ligne."}
+            />
+          ))}
+        </div>
+      </section>
       <section id="editorial-sections" className="category-section container">
         <div className="mb-6 flex items-end justify-between border-b border-slate-200 pb-4">
           <h2 className="m-0 text-2xl font-black tracking-tight text-midnight sm:text-3xl">{copy.categories}</h2>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="editorial-category-grid grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {CATEGORIES.map((item) => (
             <CategoryCard
               key={item.slug}
@@ -392,22 +412,6 @@ function HomePage({ lang, copy, setPage }) {
         </div>
       </section>
 
-      <section className="latest-section">
-        <div className="container">
-          <SectionHeading title={copy.latest} action={copy.allNews} onAction={() => setPage("news")} lang={lang} />
-          {status === "loading" && <div className="feed-status">{rtl ? "جارٍ تحميل آخر الأخبار…" : "Chargement des dernières actualités…"}</div>}
-          {status === "error" && <EmptyState lang={lang} title={rtl ? "تعذر تحميل الأخبار" : "Impossible de charger les actualités"} icon={AlertCircle} />}
-          {status === "ready" && (latestArticles.length ? (
-            <div className="article-grid">{latestArticles.map((article) => <ArticleCard key={article.id} article={article} lang={lang} onOpen={(slug) => setPage("article:" + slug)} />)}</div>
-          ) : (
-            <EmptyState
-              lang={lang}
-              title={rtl ? "لا توجد أخبار إضافية حاليًا" : "Pas encore d’autres actualités"}
-              description={rtl ? "تابع الأقسام التحريرية لاكتشاف المواد الجديدة فور نشرها." : "Parcourez nos rubriques pour retrouver les nouvelles publications dès leur mise en ligne."}
-            />
-          ))}
-        </div>
-      </section>
       <AdSlot lang={lang} placement="home_mid" />
 
       <section className="editorial-strip container">
@@ -490,7 +494,7 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
     setMetaContent('meta[name="twitter:card"]',"summary_large_image","name","twitter:card");
     setCanonicalUrl(canonical);
   },[article]);
-  if (status === "loading") return <main className="inner-page container"><div className="feed-status">{lang === "ar" ? "جارٍ تحميل المادة الصحفية…" : "Chargement de l’article…"}</div></main>;
+  if (status === "loading") return <main className="inner-page container"><div className="feed-status" role="status">{lang === "ar" ? "جارٍ تحميل المادة الصحفية…" : "Chargement de l’article…"}</div></main>;
   if (status === "error" || !article) return <main className="inner-page container"><EmptyState lang={lang} title={lang === "ar" ? "المادة غير متاحة" : "Article indisponible"} description={lang === "ar" ? "قد يكون الرابط غير صحيح أو أن المادة لم تعد منشورة." : "Le lien est invalide ou l’article n’est plus publié."} icon={AlertCircle} /><button className="button-quiet back-button" onClick={onBack}>{lang === "ar" ? "رجوع" : "Retour"}</button></main>;
   const category = lang === "fr" ? article.category_fr : article.category_ar;
   const bodyParagraphs = String(article.body || "").split(/\n{2,}/).map((part) => part.trim()).filter(Boolean);
@@ -571,7 +575,7 @@ function TeamPage({ lang, copy }) {
   return (
     <main className="inner-page container">
       <PageIntro title={copy.teamTitle} icon={Users} />
-      {status === "loading" && <div className="feed-status">{lang === "ar" ? "جارٍ تحميل أعضاء الطاقم…" : "Chargement de l’équipe…"}</div>}
+      {status === "loading" && <div className="feed-status" role="status">{lang === "ar" ? "جارٍ تحميل أعضاء الطاقم…" : "Chargement de l’équipe…"}</div>}
       {status === "error" && <EmptyState lang={lang} title={copy.teamError} icon={AlertCircle} />}
       {status === "ready" && !members.length && <EmptyState lang={lang} title={copy.teamEmpty} icon={Users} />}
       {status === "ready" && members.length > 0 && <div className="team-grid">{members.map((member) => (
@@ -607,21 +611,25 @@ function ContactPage({ lang, copy }) {
   );
 }
 
-function Header({ lang, setLang, page, setPage, copy }) {
+function Header({ lang, setLang, theme, setTheme, page, setPage, copy }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [searchArticles, setSearchArticles] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState(false);
+  useEffect(() => { setMenuOpen(false); setSearchOpen(false); setQuery(""); }, [page]);
+  useEffect(() => { const close = event => { if (event.key === "Escape") { setMenuOpen(false); setSearchOpen(false); } }; window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close); }, []);
   const rtl = lang === "ar";
   const DirectionArrow = rtl ? ArrowLeft : ArrowRight;
   useEffect(() => {
     if (!searchOpen) return;
     let active = true;
     setSearchLoading(true);
+    setSearchError(false);
     getApi("/api/public/articles?language=" + lang + "&limit=50")
       .then((data) => { if (active) setSearchArticles(Array.isArray(data.articles) ? data.articles : []); })
-      .catch(() => { if (active) setSearchArticles([]); })
+      .catch(() => { if (active) { setSearchArticles([]); setSearchError(true); } })
       .finally(() => { if (active) setSearchLoading(false); });
     return () => { active = false; };
   }, [searchOpen, lang]);
@@ -634,22 +642,24 @@ function Header({ lang, setLang, page, setPage, copy }) {
     setMenuOpen(false);
     setSearchOpen(false);
     setQuery("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+
   };
-  const activeSection = page.split(":")[0];
+  const activeSection = /^(category|article):/.test(page) ? "news" : page.split(":")[0];
   return (
     <header className="site-header">
       <div className="topline"><div className="container topline-inner">
+        <time className="edition-date" dateTime={new Date().toISOString().slice(0,10)}>{new Intl.DateTimeFormat(rtl ? "ar-MR" : "fr-FR", { weekday:"long", day:"numeric", month:"long", timeZone:"Africa/Nouakchott" }).format(new Date())}</time>
         <div className="topline-actions">
           <a href={BRAND.facebook} target="_blank" rel="noreferrer" aria-label="Facebook"><Facebook size={15} /></a>
           <a href={"https://wa.me/" + BRAND.phoneInternational.replace("+", "")} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={15} /></a>
+          <button className="theme-button" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={rtl ? (theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن") : (theme === "dark" ? "Mode clair" : "Mode sombre")} aria-pressed={theme === "dark"}>{theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}</button>
           <button className="language-button" onClick={() => setLang(rtl ? "fr" : "ar")}><Globe2 size={15} /> {copy.language}</button>
         </div>
       </div></div>
       <div className="container masthead">
-        <button className="mobile-menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? copy.close : copy.open} aria-expanded={menuOpen} aria-controls="site-navigation">{menuOpen ? <X /> : <Menu />}</button>
+        <button className="mobile-menu-button" onClick={() => {setMenuOpen(!menuOpen); setSearchOpen(false);}} aria-label={menuOpen ? copy.close : copy.open} aria-expanded={menuOpen} aria-controls="site-navigation">{menuOpen ? <X /> : <Menu />}</button>
         <button className="brand-button" onClick={() => navigate("home")} aria-label="Tawfiq Media home"><BrandMark /></button>
-        <button className="search-button" onClick={() => setSearchOpen(!searchOpen)} aria-label={rtl ? "بحث" : "Recherche"} aria-expanded={searchOpen} aria-controls="site-search">{searchOpen ? <X /> : <Search />}</button>
+        <button className="search-button" onClick={() => {setSearchOpen(!searchOpen); setMenuOpen(false);}} aria-label={rtl ? "بحث" : "Recherche"} aria-expanded={searchOpen} aria-controls="site-search">{searchOpen ? <X /> : <Search />}</button>
       </div>
       {searchOpen && (
         <div className="search-panel" id="site-search">
@@ -682,7 +692,7 @@ function Header({ lang, setLang, page, setPage, copy }) {
                     </button>
                   );
                 })}
-                {!searchLoading && !matching.length && <p role="status">{rtl ? "لا توجد نتائج مطابقة. جرّب كلمة أخرى." : "Aucun résultat. Essayez un autre terme."}</p>}
+                {!searchLoading && !matching.length && <p role="status">{searchError ? (rtl ? "تعذر الاتصال. أغلق البحث وحاول مجددًا." : "Connexion impossible. Rouvrez la recherche pour réessayer.") : (rtl ? "لا توجد نتائج مطابقة. جرّب كلمة أخرى." : "Aucun résultat. Essayez un autre terme.")}</p>}
               </div>
             ) : (
               <p className="search-hint">{rtl ? "اكتب كلمة أو اسم قسم للعثور على الأخبار." : "Saisissez un mot ou une rubrique pour trouver des actualités."}</p>
@@ -702,7 +712,7 @@ function Header({ lang, setLang, page, setPage, copy }) {
 
 function Footer({ lang, copy, setPage }) {
   const rtl = lang === "ar";
-  const navigate = (id) => { setPage(id); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const navigate = (id) => { setPage(id); };
   return (
     <footer className="site-footer">
       <div className="container footer-main">
@@ -734,7 +744,9 @@ function pathForPage(page){
 
 export default function App() {
   const isAdminPage = window.location.pathname === "/admin" || window.location.pathname === "/admin/";
-  const [lang, setLang] = useState("ar");
+  const [lang, setLang] = useState(() => { try { return localStorage.getItem("tawfiq-lang") === "fr" ? "fr" : "ar"; } catch { return "ar"; } });
+  const [theme, setTheme] = useState(() => { try { const saved = localStorage.getItem("tawfiq-theme"); if (saved === "light" || saved === "dark") return saved; } catch {} return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; });
+  useEffect(() => { document.documentElement.dataset.theme = isAdminPage ? "light" : theme; try { localStorage.setItem("tawfiq-theme", theme); localStorage.setItem("tawfiq-lang", lang); } catch {} }, [theme, lang, isAdminPage]);
   const [page, setPageState] = useState(routeFromLocation);
   const pageRef = useRef(page);
   pageRef.current = page;
@@ -770,8 +782,8 @@ export default function App() {
     }
   };
   useEffect(() => {
-    document.documentElement.lang = lang;
-    document.documentElement.dir = rtl ? "rtl" : "ltr";
+    document.documentElement.lang = isAdminPage ? "ar" : lang;
+    document.documentElement.dir = isAdminPage || rtl ? "rtl" : "ltr";
     const routeLabel = page.startsWith("article:") ? (rtl ? "خبر" : "Article") :
       page.startsWith("category:") ? (rtl ? "القسم" : "Rubrique") : (copy[page] || copy.home);
     document.title = routeLabel + " | " + (rtl ? "التوفيق ميديا" : "Tawfiq Media");
@@ -782,7 +794,7 @@ export default function App() {
     setMetaContent('meta[property="og:type"]',"website","property","og:type");
     setMetaContent('meta[property="og:url"]',window.location.origin+window.location.pathname,"property","og:url");
     setCanonicalUrl(window.location.origin+window.location.pathname);
-  }, [lang, rtl, page, copy]);
+  }, [lang, rtl, page, copy, isAdminPage]);
   useEffect(() => {
     if(window.location.pathname.startsWith("/admin"))return;
     fetch(API_BASE+"/api/public/analytics/view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({page:pathForPage(page),language:lang}),keepalive:true}).catch(()=>{});
@@ -818,17 +830,17 @@ export default function App() {
     };
 
     window.addEventListener("popstate", restoreRoute);
-    window.addEventListener("hashchange", restoreRoute);
+    
     return () => {
       window.removeEventListener("popstate", restoreRoute);
-      window.removeEventListener("hashchange", restoreRoute);
+      
       window.history.scrollRestoration = previousRestoration;
     };
   }, [isAdminPage]);
   if (isAdminPage) return <AdminPage />;
   let content;
   if (page.startsWith("article:")) content = <ArticlePage key={page + lang} slug={page.slice(8)} lang={lang} setPage={setPage} onBack={() => goBack("news")} />;
-   else if (page.startsWith("category:")) content = <CategoryPage lang={lang} copy={copy} slug={page.slice(9)} setPage={setPage} onBack={() => goBack("home")} />;
+   else if (page.startsWith("category:")) content = <CategoryPage lang={lang} copy={copy} slug={page.slice(9)} setPage={setPage} onBack={() => { if (window.history.state?.from === "home") { window.history.back(); } else { setPage("home"); requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("editorial-sections")?.scrollIntoView({block:"start"}))); } }} />;
   else if (["news", "reports", "programs"].includes(page)) content = <ListingPage lang={lang} copy={copy} page={page} setPage={setPage} />;
   else if (page === "videos") content = <VideosListingPage lang={lang} setPage={setPage} />;
   else if (page === "team") content = <TeamPage lang={lang} copy={copy} />;
@@ -838,8 +850,8 @@ export default function App() {
   return (
     <div className={"app-shell " + (rtl ? "is-rtl" : "is-ltr")}>
       <a className="skip-link" href="#main-content">{rtl ? "انتقل إلى المحتوى" : "Passer au contenu"}</a>
-      <Header lang={lang} setLang={setLang} page={page} setPage={setPage} copy={copy} />
-      <div id="main-content" tabIndex="-1">{content}</div>
+      <Header lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} page={page} setPage={setPage} copy={copy} />
+      <div id="main-content" tabIndex="-1" role={page === "home" ? "main" : undefined}>{content}</div>
       <AdSlot lang={lang} placement="footer" />
       <Footer lang={lang} copy={copy} setPage={setPage} />
     </div>
