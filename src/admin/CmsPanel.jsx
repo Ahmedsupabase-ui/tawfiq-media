@@ -1,3 +1,4 @@
+import QuickPost from "./QuickPost.jsx";
 import { optimizePhoto } from "./optimizePhoto";
 import AdsManager from "./AdsManager.jsx";
 import AnalyticsPanel from "./AnalyticsPanel.jsx";
@@ -45,7 +46,7 @@ function explainError(error) {
     article_update_failed: "تعذر حفظ تعديلات المقال.",
     article_not_found: "المقال غير موجود.",
     senior_editor_permission_required: "هذه العملية تحتاج صلاحية رئيس التحرير أو المدير.",
-    media_in_use: "لا يمكن حذف هذا الملف لأنه مستخدم في مقال أو صورة عضو من الطاقم.",
+    media_in_use: "لا يمكن حذف هذا الملف لأنه مستخدم في مقال أو فيديو أو صورة عضو من الطاقم.",
     media_file_too_large: "حجم الصورة يتجاوز 12 ميغابايت.",
     unsupported_media_type: "نوع الملف غير مدعوم. ارفع صورة بصيغة JPG أو PNG أو WebP أو AVIF أو GIF.",
     invalid_video_url: "رابط الفيديو غير مدعوم. استخدم رابط YouTube أو Vimeo أو Facebook.",
@@ -504,6 +505,12 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
 
       {mustChangePassword && <div className="cms-alert cms-alert--warning"><AlertCircle size={18} /><span>يجب تغيير كلمة المرور قبل مواصلة استخدام لوحة الإدارة.</span><button onClick={onChangePassword}>تغيير كلمة المرور</button></div>}
 
+      {isAdmin && <div hidden={tab !== "overview"}>
+        <QuickPost categories={categories} busy={busy} setBusy={setBusy} request={apiRequest}
+          onPublished={() => { setArticleQuery(""); setArticleStatus(""); setArticleOffset(0);
+            Promise.allSettled([loadArticles(0,"",""), loadMedia(), loadVideos(), ...(isSuperAdmin ? [loadAudit()] : [])]);
+          }} />
+      </div>}
       <div className="cms-welcome"><div><span className="cms-eyebrow">إدارة المنصة</span><h1>لوحة التحكم</h1><p>تحرير المحتوى ومتابعة النشر والوسائط والطاقم الصحفي.</p></div><button className="cms-refresh" onClick={refreshAll} disabled={loading || busy}><RefreshCw size={16} /> تحديث البيانات</button></div>
 
       <div className="cms-stats">{stats.map((item) => { const Icon = item.icon; return <div className="cms-stat" key={item.label}><span><Icon size={17} /></span><strong>{item.value}</strong><small>{item.label}</small></div>; })}</div>
@@ -574,14 +581,14 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
             <form className="cms-form" onSubmit={saveVideo}>
               <label>المقال المرتبط<select value={videoForm.articleId} onChange={(e) => setVideoForm({ ...videoForm, articleId: e.target.value })} required><option value="">اختر مقالًا</option>{articles.map((article) => <option key={article.id} value={article.id}>{article.title_ar || article.title_fr || article.slug} · {STATUS_LABELS[article.status] || article.status}</option>)}</select></label>
               <label>عنوان الفيديو<input value={videoForm.title} onChange={(e) => setVideoForm({ ...videoForm, title: e.target.value })} maxLength={240} /></label>
-              <label>رابط الفيديو<input dir="ltr" type="url" value={videoForm.externalUrl} onChange={(e) => setVideoForm({ ...videoForm, externalUrl: e.target.value })} placeholder="https://www.youtube.com/watch?v=..." required /></label>
+              <label>رابط الفيديو<input dir="ltr" type={videoForm.externalUrl.startsWith("/api/media/") ? "text" : "url"} value={videoForm.externalUrl} onChange={(e) => setVideoForm({ ...videoForm, externalUrl: e.target.value })} placeholder="https://www.youtube.com/watch?v=..." required /></label>
               <p className="cms-hint">يدعم النظام روابط YouTube وVimeo وFacebook. يظهر الفيديو للزوار عندما يكون المقال المرتبط منشورًا.</p>
               <button className="cms-primary-button" disabled={busy || !articles.length}><Save size={16} /> {videoId ? "حفظ الفيديو" : "ربط الفيديو بالمقال"}</button>
               {videoId && <button type="button" className="cms-ghost-button" onClick={() => { setVideoId(""); setVideoForm({ articleId: articles[0]?.id || "", externalUrl: "", title: "" }); }}>إلغاء</button>}
             </form>
           </section>
           <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">مكتبة النشر</span><h2>الفيديوهات المرتبطة</h2></div></div>
-            {!videos.length ? <div className="cms-empty">لا توجد فيديوهات مرتبطة بالمقالات بعد.</div> : <div className="cms-article-list">{videos.map((video) => <article className="cms-article-row" key={video.id}><div className="cms-article-main"><strong>{video.title || video.article_title || "فيديو"}</strong><span>{video.provider} · {video.article_title || video.article_slug}</span><a href={video.external_url} target="_blank" rel="noreferrer">فتح الرابط</a></div><div className="cms-article-actions"><button onClick={() => editVideo(video)}>تعديل</button><button className="is-danger" onClick={() => deleteVideo(video)} disabled={busy}><Trash2 size={14} /></button></div></article>)}</div>}
+            {!videos.length ? <div className="cms-empty">لا توجد فيديوهات مرتبطة بالمقالات بعد.</div> : <div className="cms-article-list">{videos.map((video) => <article className="cms-article-row" key={video.id}><div className="cms-article-main"><strong>{video.title || video.article_title || "فيديو"}</strong><span>{video.external_url?.startsWith("/api/media/") ? "فيديو مرفوع" : video.provider} · {video.article_title || video.article_slug}</span><a href={video.external_url?.startsWith("/api/media/") ? API_BASE + video.external_url : video.external_url} target="_blank" rel="noreferrer">فتح الرابط</a></div><div className="cms-article-actions"><button onClick={() => editVideo(video)}>تعديل</button><button className="is-danger" onClick={() => deleteVideo(video)} disabled={busy}><Trash2 size={14} /></button></div></article>)}</div>}
           </section>
         </div>
       )}
@@ -601,7 +608,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
             </form>
           </section>
           <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">R2 Storage</span><h2>الملفات المحفوظة ({media.length})</h2></div></div>
-            {!media.length ? <div className="cms-empty">مكتبة الوسائط فارغة. ارفع أول صورة لاستخدامها في الأخبار أو صور الطاقم.</div> : <div className="cms-media-grid">{media.map((item) => <article className="cms-media-card" key={item.id}><img src={API_BASE + item.url} alt={item.alt_ar || item.original_name} loading="lazy" /><div><strong>{item.original_name}</strong><small>{formatBytes(item.size_bytes)} · {item.content_type}</small><div><button onClick={() => copyValue(API_BASE + item.url)}><Copy size={13} /> نسخ الرابط</button><button className="is-danger" onClick={() => deleteMedia(item)}><Trash2 size={13} /> حذف</button></div></div></article>)}</div>}
+            {!media.length ? <div className="cms-empty">مكتبة الوسائط فارغة. ارفع أول صورة لاستخدامها في الأخبار أو صور الطاقم.</div> : <div className="cms-media-grid">{media.map((item) => <article className="cms-media-card" key={item.id}>{item.content_type?.startsWith("video/") ? <video src={API_BASE + item.url} controls preload="none" playsInline aria-label={item.original_name} /> : <img src={API_BASE + item.url} alt={item.alt_ar || item.original_name} loading="lazy" />}<div><strong>{item.original_name}</strong><small>{formatBytes(item.size_bytes)} · {item.content_type}</small><div><button onClick={() => copyValue(API_BASE + item.url)}><Copy size={13} /> نسخ الرابط</button><button className="is-danger" onClick={() => deleteMedia(item)}><Trash2 size={13} /> حذف</button></div></div></article>)}</div>}
           </section>
         </div>
       )}

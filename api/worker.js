@@ -1,3 +1,4 @@
+import { classifyPost, describePost, fileProblem, VIDEO_TYPES, MAX_VIDEO, MAX_TEXT } from "../shared/quick-post.js";
 const SESSION_COOKIE = "__Host-tm_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 // Hosted Workers reject WebCrypto PBKDF2 above 100,000, even when local workerd accepts it.
@@ -208,24 +209,88 @@ function cleanString(value, maxLength) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 }
 
-function classifyFacebookPost(message) {
-  const text = String(message || "").toLowerCase().normalize("NFKC");
-  const rules = [
-    { id: "cat-sports", words: ["رياضة", "المنتخب", "كرة القدم", "مباراة", "فريق", "الدوري", "بطولة", "sport", "football", "match", "équipe", "championnat"] },
-    { id: "cat-economy", words: ["اقتصاد", "اقتصادية", "البنك المركزي", "سعر الصرف", "استثمار", "تجارة", "أسعار", "ميزانية", "emploi", "économie", "banque", "investissement", "commerce", "prix", "budget"] },
-    { id: "cat-politics", words: ["سياسة", "سياسي", "الرئيس", "الوزير", "الحكومة", "البرلمان", "الجمعية الوطنية", "انتخابات", "سيادة", "politique", "président", "ministre", "gouvernement", "parlement", "élection"] },
-    { id: "cat-education", words: ["تعليم", "مدرسة", "جامعة", "طلاب", "تلاميذ", "امتحان", "مسابقة", "التعليم", "éducation", "école", "université", "étudiants", "examen", "concours"] },
-    { id: "cat-culture", words: ["ثقافة", "ثقافي", "كتاب", "مهرجان", "فن", "موسيقى", "شعر", "culture", "livre", "festival", "art", "musique", "poésie"] },
-    { id: "cat-investigations", words: ["تحقيق", "تحقيقات", "ملف خاص", "تقرير معمق", "استقصائي", "enquête", "investigation", "dossier", "reportage approfondi"] },
-    { id: "cat-international", words: ["دولي", "دولية", "العالم", "الأمم المتحدة", "مجلس الأمن", "غزة", "فلسطين", "أوكرانيا", "international", "monde", "onu", "conseil de sécurité", "gaza", "palestine", "ukraine"] },
-    { id: "cat-society", words: ["مجتمع", "اجتماعي", "صحة", "مستشفى", "حريق", "حادث", "سكان", "مواطنون", "حملة", "société", "social", "santé", "hôpital", "incendie", "accident", "habitants"] }
-  ];
-  let best = { id: "cat-national", score: 0 };
-  for (const rule of rules) {
-    const score = rule.words.reduce((total, word) => total + (text.includes(word) ? 1 : 0), 0);
-    if (score > best.score) best = { id: rule.id, score };
+async function postAsset(file, poster = false) {
+  if (!file || typeof file.slice !== "function" || fileProblem(file)) return null;
+  const ext = VIDEO_TYPES.get(file.type);
+  const bytes = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+  if (ext) {
+    if (poster) return null;
+    const header = String.fromCharCode(...bytes);
+    if (ext === "webm") {
+      if (bytes[0] !== 0x1a || bytes[1] !== 0x45 || bytes[2] !== 0xdf || bytes[3] !== 0xa3 || !header.includes("webm")) return null;
+    } else if (bytes.length < 16 || header.slice(4, 8) !== "ftyp" ||
+        !/^(isom|iso[2-9]|mp4[12]|avc1|M4V |qt  |dash|MSNV|3gp.)$/.test(header.slice(8, 12))) return null;
+  } else if (!hasValidImageSignature(file.type, bytes)) return null;
+  const id = crypto.randomUUID();
+  return { file, id, video: Boolean(ext), key: "editorial/" + id + "." + (ext || safeFileExtension(file.type)) };
+}
+
+async function quickPublish(request, env, origin) {
+  const fail = (error, status = 400) => json({ error }, status, origin);
+  if (!origin || !/^multipart\/form-data\s*;/i.test(request.headers.get("Content-Type") || "")) return fail("origin_not_allowed", 403);
+  const staff = await authenticateRoles(request, env, ["super_admin", "admin"]);
+  if (staff.error) return fail(staff.error, staff.status);
+  if (staff.session.mustChangePassword) return fail("password_change_required", 403);
+  // Bound memory before parsing multipart. Only a small, optional JPEG poster may accompany video.
+  const length = Number(request.headers.get("Content-Length"));
+  if (length > MAX_VIDEO + 2 * 1024 * 1024) return fail("video_too_large", 413);
+  const form = await request.formData().catch(() => null);
+  const raw = form?.get("text");
+  const text = typeof raw === "string" ? raw.replace(/\r\n?/g, "\n").trim() : "";
+  const id = form?.get("requestId");
+  if (!text || text.length > MAX_TEXT || typeof id !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)) return fail("invalid_post");
+  if (form.getAll("file").length > 1 || form.getAll("poster").length > 1) return fail("invalid_attachment");
+  const file = form.get("file");
+  const poster = form.get("poster");
+  if (file !== null && fileProblem(file)) return fail(fileProblem(file));
+  const asset = file ? await postAsset(file) : null;
+  if (file !== null && !asset) return fail("invalid_attachment");
+  if (poster !== null && (!asset?.video || poster.type !== "image/jpeg" || poster.size > 1024 * 1024)) return fail("invalid_attachment");
+  const cover = asset?.video ? await postAsset(poster, true) : asset;
+  if (poster && !cover) return fail("invalid_attachment");
+  const { title, excerpt, category } = describePost(text);
+  const slug = "post-" + id;
+  const previous = () => env.DB.prepare("SELECT slug FROM articles WHERE id=? AND created_by=? AND status='published'").bind(id, staff.user.id).first();
+  const existing = await previous();
+  if (existing) return json({ ok:true, slug:existing.slug }, 200, origin);
+  const section = await env.DB.prepare(
+    "SELECT id FROM categories WHERE is_active=1 AND slug IN (?, 'national') ORDER BY CASE WHEN slug=? THEN 0 ELSE 1 END LIMIT 1"
+  ).bind(category, category).first();
+  const assets = asset?.video ? [asset, cover].filter(Boolean) : [cover].filter(Boolean);
+  const statements = assets.map(item => env.DB.prepare(
+    "INSERT INTO media (id,object_key,original_name,content_type,size_bytes,uploaded_by) VALUES (?,?,?,?,?,?)"
+  ).bind(item.id,item.key,cleanString(item.file.name,180) || item.id,item.file.type,item.file.size,staff.user.id));
+  statements.push(
+    env.DB.prepare("INSERT INTO articles (id,slug,category_id,status,cover_media_id,created_by,updated_by,published_at) VALUES (?,?,?,'published',?,?,?,CURRENT_TIMESTAMP)")
+      .bind(id,slug,section?.id || null,cover?.id || null,staff.user.id,staff.user.id),
+    env.DB.prepare("INSERT INTO article_translations (article_id,language,title,excerpt,body) VALUES (?,'ar',?,?,?)")
+      .bind(id,title,excerpt || null,text),
+    env.DB.prepare("INSERT INTO audit_logs (actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,'article_status_changed','article',?,?)")
+      .bind(staff.user.id,id,JSON.stringify({ status:"published", method:"quick_post" }))
+  );
+  if (asset?.video) statements.push(
+    env.DB.prepare("INSERT INTO videos (id,article_id,provider,external_url,title) VALUES (?,?,'other',?,?)")
+      .bind(crypto.randomUUID(),id,"/api/media/" + asset.id,title)
+  );
+
+  // Use different object keys per attempt. A retried request can never overwrite the winning upload.
+  try {
+    for (const item of assets) {
+      await env.MEDIA_BUCKET.put(item.key, item.file.stream(), { httpMetadata: { contentType: item.file.type } });
+    }
+    await env.DB.batch(statements);
+  } catch {
+    // A timeout can occur after a successful commit. Check ownership before removing any blobs.
+    const row = await env.DB.prepare("SELECT created_by, slug, status FROM articles WHERE id=?").bind(id).first();
+    for (const item of assets) {
+      if (!row || !(await env.DB.prepare("SELECT id FROM media WHERE id=?").bind(item.id).first())) {
+        await env.MEDIA_BUCKET.delete(item.key).catch(() => {});
+      }
+    }
+    if (row?.created_by === staff.user.id && row.slug === slug && row.status === "published") return json({ ok:true, slug }, 200, origin);
+    return fail("post_failed", 500);
   }
-  return best.id;
+  return json({ ok:true, slug }, 201, origin);
 }
 
 async function copyFacebookVideo(env, videoUrl, postId) {
@@ -453,7 +518,7 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
     if (!bodyParts.length) bodyParts.push("منشور جديد من صفحة فيسبوك الرسمية.");
 
     const articleId = crypto.randomUUID();
-    const categoryId = classifyFacebookPost(message);
+    const categoryId = classifyPost(message);
     const slug = ("facebook-" + postId.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()).slice(0, 110);
     const publishedAt = post.created_time && Number.isFinite(Date.parse(post.created_time))
       ? new Date(post.created_time).toISOString().slice(0, 19).replace("T", " ")
@@ -1031,6 +1096,11 @@ async function handleRequest(request, env) {
     }
 
 
+    if (url.pathname === "/api/admin/quick-post" && request.method === "POST") {
+      try { return await quickPublish(request, env, corsOrigin); }
+      catch { return json({error:"post_failed"},500,corsOrigin); }
+    }
+
     const adminArticlePath = url.pathname.match(/^\/api\/admin\/articles\/([^/]+)$/);
     const adminStatusPath = url.pathname.match(/^\/api\/admin\/articles\/([^/]+)\/status$/);
     const adminArticleId = adminArticlePath
@@ -1146,9 +1216,10 @@ async function handleRequest(request, env) {
       const media = await env.DB.prepare("SELECT id, object_key, original_name FROM media WHERE id = ? LIMIT 1").bind(id).first();
       if (!media) return json({ error: "media_not_found" }, 404, corsOrigin);
       const usage = await env.DB.prepare(
-        "SELECT (SELECT COUNT(*) FROM articles WHERE cover_media_id = ?) AS article_usage, (SELECT COUNT(*) FROM authors WHERE avatar_media_id = ?) AS author_usage"
-      ).bind(id, id).first();
-      if ((usage?.article_usage || 0) > 0 || (usage?.author_usage || 0) > 0) {
+        "SELECT (SELECT COUNT(*) FROM articles WHERE cover_media_id = ?) AS article_usage, (SELECT COUNT(*) FROM authors WHERE avatar_media_id = ?) AS author_usage, " +
+        "(SELECT COUNT(*) FROM videos WHERE external_url = ?) AS video_usage"
+      ).bind(id, id, "/api/media/" + id).first();
+      if (usage?.video_usage || (usage?.article_usage || 0) > 0 || (usage?.author_usage || 0) > 0) {
         return json({ error: "media_in_use" }, 409, corsOrigin);
       }
       try {
@@ -1213,7 +1284,7 @@ async function handleRequest(request, env) {
       const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor", "editor", "journalist"]);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const id = decodeURIComponent(adminVideoPath[1]);
-      const current = await env.DB.prepare("SELECT id FROM videos WHERE id = ? LIMIT 1").bind(id).first();
+      const current = await env.DB.prepare("SELECT id,external_url,provider,external_id FROM videos WHERE id = ? LIMIT 1").bind(id).first();
       if (!current) return json({ error: "video_not_found" }, 404, corsOrigin);
       const payload = await request.json().catch(() => null);
       const articleId = cleanString(payload?.articleId, 80);
@@ -1221,7 +1292,9 @@ async function handleRequest(request, env) {
       const title = cleanString(payload?.title, 240) || null;
       const article = await env.DB.prepare("SELECT id FROM articles WHERE id = ? LIMIT 1").bind(articleId).first();
       if (!article) return json({ error: "video_article_required" }, 400, corsOrigin);
-      const parsed = videoProviderFromUrl(externalUrl);
+      const parsed = externalUrl.startsWith("/api/media/") && externalUrl === current.external_url
+        ? { provider: current.provider, externalId: current.external_id }
+        : videoProviderFromUrl(externalUrl);
       if (!parsed) return json({ error: "invalid_video_url" }, 400, corsOrigin);
       await env.DB.batch([
         env.DB.prepare("UPDATE videos SET article_id=?, provider=?, external_url=?, external_id=?, title=? WHERE id=?")

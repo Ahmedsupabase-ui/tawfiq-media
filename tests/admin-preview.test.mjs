@@ -17,6 +17,7 @@ async function setup(width,theme,role='super_admin'){
    const u=new URL(r.request().url()),p=u.pathname;
    let data={};let status=200;
    if(p==='/api/auth/me')data={user:{id:'test-user',display_name:'حساب اختبار محلي',roles:[role]},mustChangePassword:false};
+   else if(p==='/api/admin/quick-post')data={ok:true,slug:'local-only'};
    else if(p==='/api/admin/articles')data={articles:[{id:'a1',slug:'test',title_ar:'خبر اختبار محلي',status:'draft'}],hasMore:false};
    else if(p==='/api/admin/categories')data={categories:[{id:'cat',slug:'national',name_ar:'أخبار وطنية',name_fr:'National'}]};
    else if(p==='/api/admin/editorial/overview')data={counts:{total:128,published:78,drafts:40,review:10}};
@@ -80,7 +81,30 @@ for(const compress of [true,false]){
 }
 await media.c.close()
 console.log('PASS: opt-in WebP and unchanged JPEG submitted to local mock')
+const quick=await setup(320,'light');
+const quickForm=quick.p.locator('.quick-post');
+const body=quickForm.locator('textarea');
+const publish=quickForm.getByRole('button',{name:'نشر',exact:true});
+assert.equal(await publish.isDisabled(),true);
+await body.fill('جامعة نواكشوط تفتح باب التسجيل\nمعاينة محلية فقط');
+assert.equal(await quickForm.locator('strong').innerText(),'جامعة نواكشوط تفتح باب التسجيل');
+await quickForm.locator('input[type=file]').first().setInputFiles(file);
+await quickForm.locator('img').waitFor();
+await quickForm.getByRole('button',{name:'إزالة المرفق'}).click();
+assert.equal(await quickForm.locator('img').count(),0);
+await quickForm.locator('input[type=file]').first().setInputFiles(file);
+await quickForm.locator('img').waitFor();
+assert.equal(await quick.p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+const submit=quick.p.waitForRequest(r=>r.url().endsWith('/api/admin/quick-post')&&r.method()==='POST');
+await publish.click();
+assert.ok((await submit).postDataBuffer().toString('latin1').includes('preview.jpg'));
+await quickForm.getByRole('link',{name:'عرض الخبر'}).waitFor();
+assert.equal(await body.inputValue(),'');
+assert.equal(await quickForm.locator('img').count(),0);
+await quick.c.close();
+console.log('PASS: quick post preview, remove, publish and reset');
 const limited=await setup(390,'light','journalist');
+assert.equal(await limited.p.locator('.quick-post').count(),0);
 assert.equal(await limited.p.getByRole('button',{name:'حسابات الفريق'}).count(),0);
 assert.equal(await limited.p.getByRole('navigation',{name:'أقسام الإدارة'}).getByRole('button',{name:'فيسبوك',exact:true}).count(),0);
 await limited.c.close();

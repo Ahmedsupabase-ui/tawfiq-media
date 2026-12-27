@@ -364,7 +364,8 @@ function VideoFrame({ video, lang }) {
         <video
           src={embed.src}
           controls
-          preload="none"
+          playsInline
+          preload={video.cover_image_url ? "none" : "metadata"}
           aria-label={title}
           poster={video.cover_image_url || undefined}
         />
@@ -1072,7 +1073,10 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
       </main>
     );
   const category = lang === "fr" ? article.category_fr : article.category_ar;
-  const bodyParagraphs = String(article.body || "")
+  const quick = article.slug === "post-" + article.id;
+  const body = String(article.body || "");
+  const quickVideo = quick && article.videos?.find(video => video.is_local);
+  const bodyParagraphs = (quick && body.startsWith(article.title) ? body.slice(article.title.length).trimStart() : body)
     .split(/\n{2,}/)
     .map((part) => part.trim())
     .filter(Boolean);
@@ -1131,7 +1135,7 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
         <h1 dir="auto" lang={article.content_language || lang}>
           {article.title}
         </h1>
-        {article.excerpt && (
+        {article.excerpt && !(quick && body.replace(/\s+/g, " ").includes(article.excerpt.replace(/…$/, ""))) && (
           <p className="article-lead" dir="auto">
             {article.excerpt}
           </p>
@@ -1208,7 +1212,8 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
             </span>
           )}
         </div>
-        {article.cover_image_url && (
+        {quickVideo && <VideoFrame video={{...quickVideo, cover_image_url:article.cover_image_url}} lang={lang} />}
+        {article.cover_image_url && !quickVideo && (
           <figure>
             <button
               className="cover-button"
@@ -1272,10 +1277,10 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
             </p>
           ))}
         </div>
-        {Array.isArray(article.videos) && article.videos.length > 0 && (
+        {Array.isArray(article.videos) && article.videos.some(video => video !== quickVideo) && (
           <section className="article-attached-videos">
             <h2>{lang === "ar" ? "مواد مرئية مرتبطة" : "Vidéos associées"}</h2>
-            <VideosInline videos={article.videos} lang={lang} />
+            <VideosInline videos={article.videos.filter(video => video !== quickVideo)} lang={lang} />
           </section>
         )}
       </article>
