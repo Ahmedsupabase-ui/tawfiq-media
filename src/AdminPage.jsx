@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { LockKeyhole, Sun, Moon, Eye, EyeOff } from "lucide-react";
 import CmsPanel from "./admin/CmsPanel.jsx";
 
+const ADMIN_PASSWORD_MIN = 10;
 const API_BASE = "https://api.tawfiq-media.net";
 
 async function apiRequest(path, options = {}) {
@@ -23,7 +24,7 @@ async function apiRequest(path, options = {}) {
   return payload;
 }
 
-function errorMessage(error) {
+function errorMessage(error, minimum = 12) {
   const messages = {
     authentication_unavailable: "تعذر الاتصال بخدمة الدخول. حاول بعد قليل دون تغيير رمز الاستعادة.",
     "Failed to fetch": "تعذّر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.",
@@ -32,7 +33,7 @@ function errorMessage(error) {
     invalid_activation_code: "رمز التفعيل غير صحيح.",
     activation_unavailable: "تفعيل الحساب غير متاح حاليًا. تحقق من إعدادات الخادم.",
     admin_activation_not_available: "تعذّر تفعيل الحساب. إذا سبق لك تعيين كلمة المرور، سجّل الدخول بالبريد وكلمة المرور.",
-    password_too_weak: "يجب أن تتكون كلمة المرور من 12 حرفًا على الأقل.",
+    password_too_weak: `الحد الأدنى لطول كلمة المرور هو ${minimum}.`,
     current_password_incorrect: "كلمة المرور الحالية غير صحيحة.",
     unauthorized: "انتهت الجلسة. سجّل الدخول مجددًا.",
     origin_not_allowed: "تعذر التحقق من مصدر الطلب."
@@ -57,6 +58,7 @@ export default function AdminPage({ theme, onThemeChange }) {
   const [mode, setMode] = useState("loading");
   const [setupPending, setSetupPending] = useState(false);
   const [user, setUser] = useState(null);
+  const minimum = mode === "activate" || user?.roles?.includes("super_admin") ? ADMIN_PASSWORD_MIN : 12;
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -119,7 +121,7 @@ export default function AdminPage({ theme, onThemeChange }) {
 
   async function handleActivation(event) {
     event.preventDefault(); setError(""); setNotice("");
-    if (newPassword.length < 12) { setError("اختر كلمة مرور لا تقل عن 12 حرفًا."); return; }
+    if (newPassword.length < minimum) { setError(`الحد الأدنى لطول كلمة المرور هو ${minimum}.`); return; }
     setBusy(true);
     try {
       const result = await apiRequest("/api/auth/activate", { method: "POST", body: JSON.stringify({ setupSecret, newPassword }) });
@@ -134,14 +136,14 @@ export default function AdminPage({ theme, onThemeChange }) {
         setMode("login"); setSetupPending(false);
         window.history.replaceState(window.history.state, "", window.location.pathname);
       }
-      setError(errorMessage(activationError));
+      setError(errorMessage(activationError, minimum));
     }
     finally { setBusy(false); }
   }
 
   async function handlePasswordChange(event) {
     event.preventDefault(); setError(""); setNotice("");
-    if (newPassword.length < 12) { setError("اختر كلمة مرور لا تقل عن 12 حرفًا."); return; }
+    if (newPassword.length < minimum) { setError(`الحد الأدنى لطول كلمة المرور هو ${minimum}.`); return; }
     if (newPassword !== confirmPassword) { setError("تأكيد كلمة المرور غير مطابق."); return; }
     setBusy(true);
     try {
@@ -149,7 +151,7 @@ export default function AdminPage({ theme, onThemeChange }) {
       setCurrentPassword(""); setNewPassword(""); setConfirmPassword("");
       setMustChangePassword(false); setShowPasswordForm(false);
       setNotice("تم تحديث كلمة المرور بنجاح.");
-    } catch (passwordError) { setError(errorMessage(passwordError)); }
+    } catch (passwordError) { setError(errorMessage(passwordError, minimum)); }
     finally { setBusy(false); }
   }
 
@@ -173,8 +175,8 @@ export default function AdminPage({ theme, onThemeChange }) {
               <p className="admin-description">أدخل رمز الاستعادة مرة واحدة. بعد التفعيل ستدخل ببريدك وكلمة المرور فقط.</p>
               <form onSubmit={handleActivation}>
                 <PrivateField id="setup-secret" label="رمز الاستعادة" autoComplete="one-time-code" value={setupSecret} onChange={(e) => setSetupSecret(e.target.value)} />
-                <PrivateField id="new-password" label="كلمة المرور الجديدة" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} aria-describedby="password-help" />
-                <p className="admin-hint" id="password-help">12 حرفًا على الأقل. اضغط على العين لمراجعتها.</p>
+                <PrivateField id="new-password" label="كلمة المرور الجديدة" autoComplete="new-password" minLength={minimum} maxLength={128} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} aria-describedby="password-help" />
+                <p className="admin-hint" id="password-help">{minimum} أحرف على الأقل. اضغط على العين لمراجعتها.</p>
                 <button className="admin-submit" disabled={busy}>{busy ? "جارٍ التفعيل…" : "تفعيل الحساب والدخول"}</button>
               </form>
               <details className="admin-recovery-help">
@@ -212,8 +214,8 @@ export default function AdminPage({ theme, onThemeChange }) {
                 {mustChangePassword && <p className="admin-hint">يجب تعيين كلمة مرور جديدة قبل الدخول إلى مركز التحرير.</p>}
                 <form onSubmit={handlePasswordChange}>
                   <label htmlFor="current-password">كلمة المرور الحالية</label><input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
-                  <label htmlFor="change-new-password">كلمة المرور الجديدة</label><input id="change-new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-                  <label htmlFor="change-confirm-password">تأكيد كلمة المرور</label><input id="change-confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
+                  <label htmlFor="change-new-password">كلمة المرور الجديدة</label><input id="change-new-password" type="password" autoComplete="new-password" minLength={minimum} maxLength={128} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+                  <label htmlFor="change-confirm-password">تأكيد كلمة المرور</label><input id="change-confirm-password" type="password" autoComplete="new-password" minLength={minimum} maxLength={128} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
                   <button className="admin-submit" disabled={busy}>{busy ? "جارٍ التحديث…" : "حفظ كلمة المرور"}</button>
                 </form>
                 {!mustChangePassword && <button className="admin-secondary" onClick={() => setShowPasswordForm(false)}>إلغاء</button>}

@@ -30,7 +30,7 @@ const DB = {
 };
 const secret = () => randomBytes(32).toString("base64");
 const env = { DB, AUTH_SETUP_SECRET: secret(), AUTH_PASSWORD_PEPPER_V1: secret() };
-const newPassword = secret();
+const newPassword = secret().slice(0, 10);
 const email = "test@example.invalid";
 const call = (path, body, cookie = "") => worker.fetch(new Request("https://api.tawfiq-media.net/api/auth/" + path, {
   method: body ? "POST" : "GET",
@@ -47,6 +47,7 @@ crypto.subtle.deriveBits = (params, ...args) => {
 try {
   const setupSecret = env.AUTH_SETUP_SECRET;
   assert.equal((await call("activate", { setupSecret: secret(), newPassword })).status, 401);
+  assert.equal((await call("activate", { setupSecret, newPassword: newPassword.slice(0, 9) })).status, 400);
   const activated = await call("activate", { setupSecret, newPassword });
   assert.equal(activated.status, 200);
   const cookie = activated.headers.get("set-cookie").split(";")[0];
@@ -58,9 +59,14 @@ try {
   assert.equal((await call("login", { email, password: secret() })).status, 401);
   const login = await call("login", { email, password: newPassword });
   assert.equal(login.status, 200);
-  const password = secret();
-  assert.equal((await call("password", { currentPassword: newPassword, newPassword: password },
-    login.headers.get("set-cookie").split(";")[0])).status, 200);
+  const password = secret().slice(0, 10);
+  const session = login.headers.get("set-cookie").split(";")[0];
+  const change = value => call("password", { currentPassword: newPassword, newPassword: value }, session);
+  assert.equal((await change(password.slice(0, 9))).status, 400);
+  db.exec("UPDATE roles SET code='editor'");
+  assert.equal((await change(password)).status, 400);
+  db.exec("UPDATE roles SET code='super_admin'");
+  assert.equal((await change(password)).status, 200);
   assert.equal((await call("login", { email, password })).status, 200);
   env.AUTH_PASSWORD_PEPPER_V1 = secret();
   assert.equal((await call("login", { email, password })).status, 401);

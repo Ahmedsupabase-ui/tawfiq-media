@@ -165,6 +165,7 @@ for(const theme of ['light','dark']){
  await p.locator('#setup-secret').waitFor()
  assert.equal(await p.locator('#setup-secret').getAttribute('type'),'password')
  assert.equal(await p.locator('.admin-form-wrap input').count(),2)
+ assert.equal(await p.locator('#new-password').getAttribute('minlength'),'10')
  await p.getByRole('button',{name:'إظهار كلمة المرور الجديدة'}).click()
  assert.equal(await p.locator('#new-password').getAttribute('type'),'text')
  await p.getByRole('button',{name:'إخفاء كلمة المرور الجديدة'}).click()

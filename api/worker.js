@@ -141,8 +141,10 @@ async function authenticateStaff(request, env) {
   ]);
 }
 
-function validNewPassword(value) {
-  return typeof value === "string" && value.length >= 12 && value.length <= 128;
+const ADMIN_PASSWORD_MIN = 10;
+
+function validNewPassword(value, minimum = 12) {
+  return typeof value === "string" && value.length >= minimum && value.length <= 128;
 }
 
 function trustedAuthRequest(request, corsOrigin) {
@@ -880,7 +882,7 @@ async function handleRequest(request, env) {
       const setupSecret = typeof payload?.setupSecret === "string" ? payload.setupSecret : "";
       const newPassword = typeof payload?.newPassword === "string" ? payload.newPassword : "";
       if (!safeEqual(setupSecret, env.AUTH_SETUP_SECRET)) return json({ error: "invalid_activation_code" }, 401, corsOrigin);
-      if (!validNewPassword(newPassword)) return json({ error: "password_too_weak" }, 400, corsOrigin);
+      if (!validNewPassword(newPassword, ADMIN_PASSWORD_MIN)) return json({ error: "password_too_weak" }, 400, corsOrigin);
 
       const admins = await env.DB.prepare(
         "SELECT u.id, u.email, u.display_name FROM users u " +
@@ -991,7 +993,7 @@ async function handleRequest(request, env) {
       const payload = await request.json().catch(() => null);
       const currentPassword = typeof payload?.currentPassword === "string" ? payload.currentPassword : "";
       const newPassword = typeof payload?.newPassword === "string" ? payload.newPassword : "";
-      if (!validNewPassword(newPassword)) return json({ error: "password_too_weak" }, 400, corsOrigin);
+      if (!validNewPassword(newPassword, session.roles.includes("super_admin") ? ADMIN_PASSWORD_MIN : 12)) return json({ error: "password_too_weak" }, 400, corsOrigin);
       const current = await env.DB.prepare(
         "SELECT password_hash, password_salt FROM users WHERE id = ? LIMIT 1"
       ).bind(session.user.id).first();
