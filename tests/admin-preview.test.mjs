@@ -83,11 +83,11 @@ await media.c.close()
 console.log('PASS: opt-in WebP and unchanged JPEG submitted to local mock')
 const quick=await setup(320,'light');
 const quickForm=quick.p.locator('.quick-post');
-const body=quickForm.locator('textarea');
+const body=quickForm.locator('#quick-body');
 const publish=quickForm.getByRole('button',{name:'نشر',exact:true});
 assert.equal(await publish.isDisabled(),true);
 await body.fill('جامعة نواكشوط تفتح باب التسجيل\nمعاينة محلية فقط');
-assert.equal(await quickForm.locator('strong').innerText(),'جامعة نواكشوط تفتح باب التسجيل');
+assert.equal(await quickForm.locator('.quick-summary textarea').inputValue(),'جامعة نواكشوط تفتح باب التسجيل');
 await quickForm.locator('input[type=file]').first().setInputFiles(file);
 await quickForm.locator('img').waitFor();
 await quickForm.getByRole('button',{name:'إزالة المرفق'}).click();

@@ -17,6 +17,13 @@ async function sitemap(path){
   const urls=[...Object.keys(staticPages).map(p=>p==="home"?"/":"/"+p),...CATEGORIES.map(c=>"/category/"+encodeURIComponent(c.slug))];
   const entry=(p,last)=>"<url><loc>"+esc(ORIGIN+p)+"</loc>"+(last?"<lastmod>"+esc(last)+"</lastmod>":"")+"</url>";
   const urlset=entries=>xmlResponse('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+entries.join("")+"</urlset>");
+  if(path==="/news-sitemap.xml"){
+    const result=await fetchAPI("/api/public/news-map");
+    if(!result.ok)return unavailable();
+    const {articles}=await result.json();
+    const nodes=articles.filter(a=>iso(a.published_at)).map(a=>"<url><loc>"+ORIGIN+"/article/"+esc(encodeURIComponent(a.slug))+"</loc><news:news><news:publication><news:name>التوفيق ميديا</news:name><news:language>ar</news:language></news:publication><news:publication_date>"+iso(a.published_at)+"</news:publication_date><news:title>"+esc(clean(a.title).replace(/^#/,""))+"</news:title></news:news></url>");
+    return xmlResponse('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">'+nodes.join("")+"</urlset>");
+  }
   if(path==="/sitemap-pages.xml")return urlset(urls.map(p=>entry(p)));
   if(path==="/sitemap.xml"){
     const response=await fetchAPI("/api/public/sitemap"); if(!response.ok)return unavailable();
@@ -43,7 +50,9 @@ export function articleMetadata(article,path){
   const schema={"@context":"https://schema.org","@type":"NewsArticle",headline:clean(article.title),description,mainEntityOfPage:canonical,inLanguage:article.content_language||"ar",publisher:{"@type":"Organization",name:"Tawfiq Media",logo:{"@type":"ImageObject",url:ORIGIN+"/tawfiq-logo.webp"}}};
   if(iso(article.published_at))schema.datePublished=iso(article.published_at);
   if(iso(article.updated_at))schema.dateModified=iso(article.updated_at);
-  if(article.author_name)schema.author={"@type":"Person",name:article.author_name};
+  schema.author=article.author_name?{"@type":"Person",name:article.author_name}:{"@type":"Organization",name:"التوفيق ميديا",url:ORIGIN};
+  if(article.category_ar)schema.articleSection=clean(article.category_ar);
+  schema.url=canonical;
   if(article.cover_image_url?.startsWith(API+"/api/media/"))schema.image=[image];
   return {title:title+" | التوفيق ميديا",description,canonical,image,type:"article",schema};
 }
@@ -53,7 +62,8 @@ export function rewriteMetadata(html,meta){
     .replace(/<meta\s+(name|property)="([^"]+)"\s+content="[^"]*"\s*\/?\s*>/gi,(tag,k,name)=>name in values?'<meta '+k+'="'+name+'" content="'+esc(values[name])+'"/>':name==="robots"&&meta.noindex?'<meta name="robots" content="noindex, follow"/>':tag)
     .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?\s*>/i,()=>'<link rel="canonical" href="'+esc(meta.canonical)+'"/>');
   const json=meta.schema?'<script id="server-news-schema" type="application/ld+json">'+JSON.stringify(meta.schema).replace(/</g,"\\u003c")+'</script>':"";
-  return html.replace("</head>",'<meta property="og:url" content="'+esc(meta.canonical)+'"/>'+json+"</head>");
+  const extra='<meta name="twitter:image" content="'+esc(meta.image)+'"/><meta property="og:image:alt" content="'+esc(meta.title)+'"/>'+(meta.schema?.datePublished?'<meta property="article:published_time" content="'+esc(meta.schema.datePublished)+'"/>':"");
+  return html.replace("</head>",()=>extra+'<meta property="og:url" content="'+esc(meta.canonical)+'"/>'+json+"</head>");
 }
 export default {
   async fetch(request,env){
@@ -61,7 +71,7 @@ export default {
     if(!env.ASSETS)return unavailable();
     const url=new URL(request.url),path=url.pathname.replace(/\/+$/,"")||"/";
     try{
-      if(/^\/sitemap(?:-pages|-articles-\d+)?\.xml$/.test(path))return await sitemap(path);
+      if(path==="/news-sitemap.xml"||/^\/sitemap(?:-pages|-articles-\d+)?\.xml$/.test(path))return await sitemap(path);
       if(/\.(?:js|css|webp|png|jpe?g|svg|ico|woff2?|txt|webmanifest|map)$/i.test(path))return env.ASSETS.fetch(request);
       let label=staticPages[path.slice(1)||"home"],status=200,meta;
       const canonical=ORIGIN+(path==="/home"?"/":path);

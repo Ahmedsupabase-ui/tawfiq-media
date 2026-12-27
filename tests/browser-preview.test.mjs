@@ -11,6 +11,7 @@ const out=process.env.PREVIEW_OUTPUT || path.resolve('.preview'),dist=path.resol
 fs.mkdirSync(out,{recursive:true});
 const db=new DatabaseSync(':memory:');
 db.exec(`
+CREATE TABLE cover_previews(media_id TEXT,jpeg BLOB);
 CREATE TABLE articles(id TEXT,slug TEXT,status TEXT,category_id TEXT,author_id TEXT,is_breaking INT,is_featured INT,published_at TEXT,updated_at TEXT,cover_media_id TEXT);
 CREATE TABLE categories(id TEXT,slug TEXT,name_ar TEXT,name_fr TEXT);
 CREATE TABLE article_translations(article_id TEXT,language TEXT,title TEXT,excerpt TEXT,body TEXT,seo_title TEXT,seo_description TEXT);

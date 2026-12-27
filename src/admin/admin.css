@@ -382,3 +382,61 @@
 .post-progress button { display:block; margin:0; padding:0; }
 .quick-post .quick-preview button:disabled { display:none; }
 .album-select .quick-preview img { min-height:94px; }
+
+.cms-shell .quick-post { border-radius:8px; margin:12px auto 8px; padding:14px clamp(12px,3vw,24px) 8px; max-width:840px; }
+.quick-heading label,.review-options,.draft-status,.storage-panel>div,.restore-panel>div,.review-post header,.assistant summary {display:flex;align-items:center;gap:8px}
+.quick-heading .admin-logo { height:30px;width:30px;mask-image:url('/tawfiq-mark.svg') }
+.quick-heading select {max-width:52%;color:var(--accent);font-size:.9rem;min-height:44px}
+.quick-post #quick-body {font-size:1.125rem;min-height:104px;line-height:1.72;margin:6px 0}
+.quick-post .quick-summary {border:0;background:var(--subtle);padding:8px 12px;border-radius:5px}
+.quick-summary label {display:block}
+.quick-post .quick-summary textarea {min-height:28px;max-height:none;font-size:1rem;font-weight:600;line-height:1.55;margin:2px 0;padding:0;resize:vertical}
+.quick-summary button,.draft-status button,.review-options>button,.assistant summary,.restore-panel>div button {min-height:44px;min-width:44px;background:none;border:0;color:var(--accent);font-size:.86rem;font-weight:600}
+.quick-post .quick-actions {margin-top:4px;gap:6px}
+.quick-actions .cms-primary-button {border-radius:5px;min-height:46px}
+.quick-post .quick-actions button[type=button] {padding-inline:5px;min-height:46px;gap:4px;font-size:.93rem}
+.review-options {align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:0}
+.review-options>button {padding:0 6px}
+.assistant[open]{width:100%}
+.assistant summary {cursor:pointer}
+.assistant p,.storage-panel small,.draft-status small,.restore-panel small {display:block;color:var(--muted);font-size:.8rem;line-height:1.6}
+.assistant label {display:block;margin:8px 0}
+.assistant textarea,.assistant select {background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:6px;font-size:1rem;color:var(--text)}
+.draft-status,.review-post header,.restore-panel>div {justify-content:space-between}
+.review-post {inset:0;margin:auto;width:min(100%,720px);max-height:94dvh;height:fit-content;padding:0 18px max(18px,env(safe-area-inset-bottom));overscroll-behavior:contain}
+.review-post header {position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--line);padding-block:6px;margin-bottom:12px}
+.review-post header button {width:44px;height:44px;display:grid;place-items:center}
+.review-post .article-body {white-space:pre-wrap;overflow-wrap:anywhere}
+.review-post video {max-height:56dvh;margin-inline:auto}
+.album-select .quick-preview .reorder {inset:auto 0 0 auto;font-size:1.35rem;touch-action:none;cursor:grab}
+.album-select .quick-preview.dragging {outline:3px solid var(--accent);opacity:.75}
+.album-select .quick-preview span {pointer-events:none}
+.storage-panel {padding:10px 14px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:6px;max-width:840px;margin:auto;font-size:.86rem}
+.storage-panel>div {flex-wrap:wrap}
+.storage-panel bdi {margin-inline-start:auto;font-variant-numeric:tabular-nums}
+.storage-panel progress {display:block;width:100%;height:7px;accent-color:var(--brand-blue);margin:6px 0}
+.storage-panel [role=alert]{color:var(--admin-alert)}
+.restore-panel>div {border-bottom:1px solid var(--line);padding-block:8px;flex-wrap:wrap;overflow-wrap:anywhere}
+.restore-panel button {display:inline-flex;align-items:center;gap:6px}
+@media(max-width:430px){
+ .quick-heading .admin-logo {display:none}
+ .quick-heading label {font-size:1.04rem}
+ .cms-shell .cms-topbar {padding:8px 12px;gap:4px}
+ .cms-topbar .cms-brand div,.cms-user small {display:none}
+ .cms-topbar .cms-user {display:flex;width:auto;flex-direction:row;align-items:center;max-width:55%;gap:8px}
+ .cms-user>span {max-width:24vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .cms-topbar .cms-user button {min-height:44px}
+ .cms-brand .admin-logo {width:84px}
+ .cms-shell .quick-post {margin-top:10px}
+}
+.quick-post .quick-actions,.quick-post .post-progress {position:sticky;bottom:0;z-index:4;padding-bottom:max(8px,env(safe-area-inset-bottom));background:var(--surface)}
+.quick-post .post-progress {padding-top:10px}
+.quick-post .quick-summary textarea,.quick-post #quick-body {resize:none}
+.quick-post .quick-summary textarea {height:auto;max-height:10rem}
+.quick-post .urgency {font-size:.84rem;color:var(--muted)}
+.urgency summary,.urgency label {cursor:pointer;line-height:44px;min-height:44px}
+.urgency:has(:checked) summary {color:var(--admin-alert);font-weight:600}
+.quick-post .quick-preview :is(video,img) {max-height:30svh}
+.quick-post .album-select img {max-height:160px}
+.quick-post .quick-heading label {color:var(--accent)}
+@media(max-width:540px){.quick-post .quick-summary button {min-height:44px;font-size:.8rem}.quick-post .quick-actions .cms-primary-button {min-width:88px}.quick-post #quick-body{min-height:88px}}

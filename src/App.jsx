@@ -1,3 +1,4 @@
+import {Follow,VideoViewer} from "./components/ReaderTools";
 import PhotoAlbum from "./components/PhotoAlbum";
 import { editorialText } from "../shared/quick-post.js";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -357,12 +358,14 @@ function videoEmbed(video) {
 function VideoFrame({ video, lang }) {
   const [started, setStarted] = useState(false);
   const embed = videoEmbed(video);
-  const title = video.title || video.article_title || "Tawfiq Media";
+  const title = video.article_title || video.title || "Tawfiq Media";
   return (
     <div className="video-frame">
       {embed?.type === "local" ? (
         <video
           src={embed.src}
+          onLoadedMetadata={e=>{const v=e.currentTarget;v.parentElement.classList.toggle("portrait",v.videoHeight>v.videoWidth)}}
+          onPlay={e=>{document.querySelectorAll("video").forEach(v=>{if(v!==e.currentTarget)v.pause()})}}
           controls
           playsInline
           preload={video.cover_image_url ? "none" : "metadata"}
@@ -438,13 +441,15 @@ function VideosPage({ lang, onOpen }) {
     );
   if (!videos.length) return <EmptyState lang={lang} icon={Play} />;
   return (
+    <>
+    <VideoViewer videos={videos} lang={lang}/>
     <div className="video-grid">
       {videos.map((video) => {
         return (
           <article className="video-card" key={video.id}>
             <VideoFrame video={video} lang={lang} />
             <div className="video-card-copy">
-              <strong>{video.title || video.article_title}</strong>
+              <strong>{video.article_title || video.title}</strong>
               {video.article_slug && (
                 <PageLink
                   page={"article:" + video.article_slug}
@@ -459,6 +464,7 @@ function VideosPage({ lang, onOpen }) {
         );
       })}
     </div>
+    </>
   );
 }
 
@@ -568,11 +574,16 @@ function HomePage({ lang, copy, setPage }) {
     .filter((a) => a.id !== lead?.id)
     .slice(0, 5);
   const used = new Set([lead?.id, ...recent.map((a) => a.id)]);
+  const uniqueVideos=videos.filter(v=>!articles.some(a=>used.has(a.id)&&a.slug===v.article_slug));
+  const mediaSlugs=new Set(uniqueVideos.map(v=>v.article_slug));
+  const ranked=popular.filter(a=>!used.has(a.id)&&!mediaSlugs.has(a.slug)&&a.category_slug!=="programs");
+  ranked.forEach(a=>used.add(a.id));
   const section = (c) => {
     const matches = (extra[c.slug] || articles).filter(a=>a.category_slug===c.slug);
-    const fresh = matches.filter(a=>!used.has(a.id));
-    const rows = (fresh.length ? fresh : matches).slice(0, c.slug === "programs" ? 8 : 3);
+    const fresh = matches.filter(a=>!used.has(a.id)&&!mediaSlugs.has(a.slug));
+    const rows = fresh.slice(0, c.slug === "programs" ? 8 : 3);
     if (!rows.length) return null;
+    rows.forEach(a=>used.add(a.id));
     const programs = c.slug === "programs";
     return (
       <section className={"home-section" + (programs ? " programs" : "")} key={c.slug}>
@@ -657,12 +668,12 @@ function HomePage({ lang, copy, setPage }) {
                 <AdSlot lang={lang} placement="home_top" />
               </div>
               <div className="section-grid">
-                {sections.slice(0, popular.length ? 2 : 3)}
-                {popular.length > 0 && (
+                {sections.slice(0, ranked.length ? 2 : 3)}
+                {ranked.length > 0 && (
                   <section className="home-section popular">
                     <SectionHeading title={rtl ? "الأكثر قراءة" : "Les plus lus"} lang={lang} />
                     <ol className="popular-list">
-                      {popular.map((a, i) => (
+                      {ranked.map((a, i) => (
                         <li key={a.id}>
                           <span aria-hidden>{String(i + 1).padStart(2, "0")}</span>
                           <PageLink page={"article:" + a.slug} onNavigate={setPage}>
@@ -675,7 +686,7 @@ function HomePage({ lang, copy, setPage }) {
                 )}
               </div>
               <AdSlot lang={lang} placement="home_mid" />
-              {videos.length > 0 && (
+              {uniqueVideos.length > 0 && (
                 <section className="home-section media-section">
                   <SectionHeading
                     title={copy.videos}
@@ -684,11 +695,11 @@ function HomePage({ lang, copy, setPage }) {
                     onAction={setPage}
                     lang={lang}
                   />
-                  <VideosInline videos={videos} lang={lang} setPage={setPage} />
+                  <VideosInline videos={uniqueVideos} lang={lang} setPage={setPage} />
                 </section>
               )}
               {nearMedia && section(CATEGORIES.find((c) => c.slug === "programs"))}
-              <div className="section-grid">{sections.slice(popular.length ? 2 : 3)}</div>
+              <div className="section-grid">{sections.slice(ranked.length ? 2 : 3)}</div>
             </>
           ))}
         {!lead && status !== "loading" && (
@@ -1071,13 +1082,22 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
         </button>
       </main>
     );
+  const trackShare=()=>{
+    try{
+      const key="tm-shared-"+article.id;
+      if(sessionStorage.getItem(key))return;
+      sessionStorage.setItem(key,"1");
+    }catch{/* session storage optional */}
+    fetch(API_BASE+"/api/public/analytics/share",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slug:article.slug}),keepalive:true}).catch(()=>{});
+  };
   const category = lang === "fr" ? article.category_fr : article.category_ar;
   const quick = article.slug === "post-" + article.id;
   const original = String(article.body || "");
-  const lines = original.split("\n");
+  const source=quick?original.replace(/\s*#تابعونا\s+التوفيق ميديا\s*[-–]\s*Tawfiq Media\s*$/i,""):original;
+  const lines = source.split("\n");
   const first = lines.length>1 && /^#(?:وصلنا|تابعونا|متابعة|صور|فيديو)$/.test(lines[0]?.trim()) ? 1 : 0;
   const headline = editorialText(lines[first] || "").replace(/\s+/g," ");
-  const body = quick && headline.startsWith(article.title) ? [headline,...lines.slice(first+1)].join("\n") : original;
+  const body = quick && headline.startsWith(article.title) ? [headline,...lines.slice(first+1)].join("\n") : source;
   const gallery=article.gallery || [];
   const quickVideo = quick ? article.videos?.find(video => video.is_local) : null;
   const bodyParagraphs = (quick && body.startsWith(article.title) ? body.slice(article.title.length).trimStart() : body)
@@ -1166,7 +1186,7 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
             {article.cover_alt && <figcaption>{article.cover_alt}</figcaption>}
           </figure>
         )}
-        <div className="article-share-actions">
+        <div className="article-share-actions" onClick={e=>{if(e.target.closest("a,button:not([aria-pressed])"))trackShare()}}>
           <a
             aria-label={lang === "ar" ? "مشاركة الخبر على فيسبوك" : "Partager sur Facebook"}
             href={"https://www.facebook.com/sharer/sharer.php?u=" + encodeURIComponent(window.location.href)}
@@ -1296,12 +1316,13 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
 function VideosInline({ videos, lang, setPage }) {
   return (
     <Suspense fallback={<Loading lang={lang} />}>
+      <VideoViewer videos={videos} lang={lang}/>
       <Rail lang={lang} label={COPY[lang].videos}>
         {videos.map((video) => (
           <article className="video-card" key={video.id}>
             <VideoFrame video={video} lang={lang} />
             <div className="video-card-copy">
-              <strong dir="auto">{video.title || video.article_title || COPY[lang].videos}</strong>
+              <strong dir="auto">{video.article_title || video.title || COPY[lang].videos}</strong>
               {setPage && video.article_slug && (
                 <PageLink page={"article:" + video.article_slug} onNavigate={setPage}>
                   {lang === "ar" ? "قراءة الخبر المرتبط" : "Lire l’article associé"}
@@ -1816,6 +1837,7 @@ export default function App() {
         {content}
       </div>
       <AdSlot lang={lang} placement="footer" />
+      <Follow lang={lang} setPage={setPage}/>
       <Footer lang={lang} setPage={setPage} />
     </div>
   );

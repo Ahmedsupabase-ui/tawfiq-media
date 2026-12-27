@@ -1,3 +1,5 @@
+import {broadcast,currentAlert,subscription} from "./alerts.js";
+import {snapshot, suggest, moviePart, expireMovies} from "./newsroom.js";
 import { classifyPost, describePost, fileProblem, VIDEO_TYPES, MAX_VIDEO, MAX_TEXT, MAX_PHOTOS, displayPost } from "../shared/quick-post.js";
 const SESSION_COOKIE = "__Host-tm_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
@@ -294,22 +296,32 @@ async function quickPublish(request, env, origin) {
   const id = form?.get("requestId");
   if (!text || text.length > MAX_TEXT || typeof id !== "string" || !uploadId.test(id)) return fail("invalid_post");
   if (form.getAll("file").length > 1 || form.getAll("poster").length > 1) return fail("invalid_attachment");
-  const file = form.get("file");
+  const movieId=form.get("movieId");
+  const previous = () => env.DB.prepare("SELECT slug FROM articles WHERE id=? AND created_by=? AND status='published'").bind(id, staff.user.id).first();
+  if(movieId && await previous()) return json({ok:true,slug:"post-"+id},200,origin);
+  const staged=movieId && typeof movieId==="string" && uploadId.test(movieId) ?
+    await env.DB.prepare("SELECT * FROM movie_uploads WHERE id=? AND owner=? AND ready=1").bind(movieId,staff.user.id).first():null;
+  if(movieId && (!staged || form.has("file"))) return fail("restart_movie",409);
+  const file = staged ? {size:staged.size,type:staged.mime,name:staged.name} : form.get("file");
   const poster = form.get("poster");
   const ids = form.getAll("photos");
   if (ids.length > MAX_PHOTOS || ids.some(x=>typeof x !== "string" || !uploadId.test(x)) ||
       new Set(ids).size !== ids.length || (ids.length && (poster || (file && !VIDEO_TYPES.has(file.type))))) return fail("invalid_attachment");
   if (file !== null && fileProblem(file)) return fail(fileProblem(file));
-  const asset = file ? await postAsset(file) : null;
+  const asset = staged ? {id:movieId,key:staged.object_key,video:true,file,staged:true} : file ? await postAsset(file) : null;
   if (file !== null && !asset) return fail("invalid_attachment");
   if (poster !== null && (!asset?.video || poster.type !== "image/jpeg" || poster.size > 1024 * 1024)) return fail("invalid_attachment");
   const cover = asset?.video ? await postAsset(poster, true) : asset;
   if (poster && !cover) return fail("invalid_attachment");
-  const { title, excerpt, category: inferred } = describePost(text);
+  const auto=describePost(text);
+  const title=cleanString(form.get("title"),240)||auto.title;
+  const excerpt=cleanString(form.get("excerpt"),500)||auto.excerpt;
+  const inferred=auto.category;
+  const frTitle=cleanString(form.get("titleFr"),240), frBody=cleanString(form.get("bodyFr"),MAX_TEXT);
+  if(Boolean(frTitle)!==Boolean(frBody))return fail("invalid_post");
   const selected = cleanString(form.get("category"),80);
   const category = selected || inferred;
   const slug = "post-" + id;
-  const previous = () => env.DB.prepare("SELECT slug FROM articles WHERE id=? AND created_by=? AND status='published'").bind(id, staff.user.id).first();
   const existing = await previous();
   if (existing) return json({ ok:true, slug:existing.slug }, 200, origin);
   const section = await env.DB.prepare(
@@ -334,21 +346,36 @@ async function quickPublish(request, env, origin) {
       .bind(staff.user.id,id,JSON.stringify({ status:"published", method:"quick_post" }))
   );
   if (ids.length) statements.push(...attachPhotos(env.DB,ids,id,staff.user.id));
+  if (staged) {
+    statements[0]=env.DB.prepare("INSERT INTO media(id,object_key,original_name,content_type,size_bytes,uploaded_by) VALUES(?,(SELECT object_key FROM movie_uploads WHERE id=? AND owner=? AND ready=1),?,?,?,?)")
+      .bind(movieId,movieId,staff.user.id,staged.name,staged.mime,staged.size,staff.user.id);
+    statements.push(env.DB.prepare("DELETE FROM movie_uploads WHERE id=? AND owner=?").bind(movieId,staff.user.id));
+  }
+  if(form.get("breaking")==="1")statements.push(
+    env.DB.prepare("UPDATE articles SET is_breaking=1 WHERE id=?").bind(id),
+    env.DB.prepare("INSERT INTO alert_queue(article_id) VALUES(?)").bind(id)
+  );
+  if(frTitle) statements.push(env.DB.prepare("INSERT INTO article_translations (article_id,language,title,excerpt,body) VALUES (?,'fr',?,?,?)").bind(id,frTitle,cleanString(form.get("excerptFr"),500)||null,frBody));
+  const thumb=form.get("thumb"), coverId=ids[0] || cover?.id;
+  if(coverId && thumb?.type==="image/jpeg" && thumb.size<=32768 && await postAsset(thumb,true)){
+    statements.push(env.DB.prepare("INSERT INTO cover_previews(media_id,jpeg) VALUES (?,?)").bind(coverId,await thumb.arrayBuffer()));
+  }
   if (asset?.video) statements.push(
-    env.DB.prepare("INSERT INTO videos (id,article_id,provider,external_url,title) VALUES (?,?,'other',?,?)")
-      .bind(crypto.randomUUID(),id,"/api/media/" + asset.id,title)
+    env.DB.prepare("INSERT INTO videos (id,article_id,provider,external_url,title) SELECT ?,?,'other',?,? FROM media WHERE id=?")
+      .bind(crypto.randomUUID(),id,"/api/media/" + asset.id,title,asset.id)
   );
 
   // Use different object keys per attempt. A retried request can never overwrite the winning upload.
   try {
     for (const item of assets) {
-      await env.MEDIA_BUCKET.put(item.key, item.file.stream(), { httpMetadata: { contentType: item.file.type } });
+      if(!item.staged) await env.MEDIA_BUCKET.put(item.key, item.file.stream(), { httpMetadata: { contentType: item.file.type } });
     }
     await env.DB.batch(statements);
   } catch {
     // A timeout can occur after a successful commit. Check ownership before removing any blobs.
     const row = await env.DB.prepare("SELECT created_by, slug, status FROM articles WHERE id=?").bind(id).first();
     for (const item of assets) {
+      if(item.staged) continue;
       if (!row || !(await env.DB.prepare("SELECT id FROM media WHERE id=?").bind(item.id).first())) {
         await env.MEDIA_BUCKET.delete(item.key).catch(() => {});
       }
@@ -662,6 +689,10 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
 }
 
 export default {
+  async scheduled(event,env) {
+    if(event.cron==="*/2 * * * *")return broadcast(env.DB);
+    await Promise.all([collectExpiredPhotos(env),expireMovies(env)]);
+  },
   async fetch(request, env, ctx) {
     const pathname = new URL(request.url).pathname;
     if (!pathname.startsWith("/api/auth/") && pathname !== "/api/admin/team/users") {
@@ -950,6 +981,24 @@ async function handleRequest(request, env, ctx) {
       const staff=await authenticateRoles(request,env,["super_admin","admin"]);if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
       const deleted=await env.DB.prepare("DELETE FROM ads WHERE id=?").bind(adminAdMatch[1]).run();if((deleted.meta?.changes||0)!==1)return json({error:"ad_not_found"},404,corsOrigin);return json({ok:true},200,corsOrigin);
     }
+    if(url.pathname==="/api/public/alerts"&&request.method==="POST"){
+      if(!trustedAuthRequest(request,corsOrigin))return json({error:"origin_not_allowed"},403,corsOrigin);
+      return subscription(env.DB,await request.json().catch(()=>null),(data,status=200)=>json(data,status,corsOrigin));
+    }
+    if(url.pathname==="/api/public/alert"&&request.method==="GET"){
+      return json({article:await currentAlert(env.DB,url.searchParams.get("language")==="fr"?"fr":"ar")},200,corsOrigin);
+    }
+    if(url.pathname==="/api/public/news-map"&&request.method==="GET"){
+      const rows=await env.DB.prepare("SELECT a.slug,a.published_at,t.title FROM articles a JOIN article_translations t ON t.article_id=a.id AND t.language='ar' WHERE a.status='published' AND a.published_at BETWEEN datetime('now','-48 hours') AND CURRENT_TIMESTAMP ORDER BY a.published_at DESC LIMIT 1000").all();
+      return json({articles:rows.results},200,corsOrigin);
+    }
+    if(url.pathname==="/api/public/analytics/share"&&request.method==="POST"){
+      if(!trustedAuthRequest(request,corsOrigin))return json({error:"origin_not_allowed"},403,corsOrigin);
+      const slug=cleanString((await request.json().catch(()=>null))?.slug,120);
+      if(!isValidSlug(slug))return json({error:"invalid_slug"},400,corsOrigin);
+      await env.DB.prepare("INSERT INTO daily_shares(day,article_id) SELECT date('now'),id FROM articles WHERE slug=? AND status='published' ON CONFLICT(day,article_id) DO UPDATE SET clicks=clicks+1").bind(slug).run();
+      return json({ok:true},202,corsOrigin);
+    }
     if(url.pathname==="/api/public/analytics/view"&&request.method==="POST"){
       if(!trustedAuthRequest(request,corsOrigin))return json({error:"origin_not_allowed"},403,corsOrigin);
       const p=await request.json().catch(()=>null),page=cleanString(p?.page,200),language=p?.language==="fr"?"fr":"ar";
@@ -959,12 +1008,13 @@ async function handleRequest(request, env, ctx) {
     }
     if(url.pathname==="/api/admin/analytics/overview"&&request.method==="GET"){
       const staff=await authenticateRoles(request,env,["super_admin","admin","chief_editor"]);if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
-      const [summary,top,daily]=await Promise.all([
+      const [shared,summary,top,daily]=await Promise.all([
+       env.DB.prepare("SELECT a.slug,t.title,SUM(s.clicks) clicks FROM daily_shares s JOIN articles a ON a.id=s.article_id JOIN article_translations t ON t.article_id=a.id AND t.language='ar' WHERE day>=date('now','-29 days') AND a.status='published' GROUP BY a.id ORDER BY clicks DESC LIMIT 10").all(),
        env.DB.prepare("SELECT COALESCE(SUM(views),0) total_views,COALESCE(SUM(CASE WHEN view_date=date('now') THEN views ELSE 0 END),0) today_views,COUNT(DISTINCT page_path) pages_viewed FROM page_views WHERE view_date>=date('now','-29 days')").first(),
        env.DB.prepare("SELECT page_path,SUM(views) views FROM page_views WHERE view_date>=date('now','-29 days') GROUP BY page_path ORDER BY views DESC LIMIT 10").all(),
        env.DB.prepare("SELECT view_date,SUM(views) views FROM page_views WHERE view_date>=date('now','-29 days') GROUP BY view_date ORDER BY view_date DESC LIMIT 30").all()
       ]);
-      return json({summary:{totalViews:summary?.total_views||0,todayViews:summary?.today_views||0,pagesViewed:summary?.pages_viewed||0},topPages:top.results||[],daily:(daily.results||[]).reverse()},200,corsOrigin);
+      return json({shared:shared.results,summary:{totalViews:summary?.total_views||0,todayViews:summary?.today_views||0,pagesViewed:summary?.pages_viewed||0},topPages:top.results||[],daily:(daily.results||[]).reverse()},200,corsOrigin);
     }
     if(url.pathname==="/api/admin/integrations/facebook/imports"&&request.method==="GET"){
       const staff=await authenticateRoles(request,env,["super_admin"]);if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
@@ -1162,6 +1212,21 @@ async function handleRequest(request, env, ctx) {
     }
 
 
+    if(url.pathname==="/api/admin/movie-part" && request.method==="POST"){
+      const send=(data,status=200)=>json(data,status,corsOrigin);
+      if(!corsOrigin || !request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))return send({error:"origin_not_allowed"},403);
+      const staff=await authenticateRoles(request,env,["super_admin","admin"]);
+      if(staff.error || staff.session.mustChangePassword)return send({error:staff.error||"password_change_required"},staff.status||403);
+      try{return await moviePart(env,request,staff.user.id,send,postAsset)}
+      catch{return send({error:"upload_failed"},503)}
+    }
+    if(url.pathname==="/api/admin/suggest" && request.method==="POST"){
+      const send=(data,status=200)=>json(data,status,corsOrigin);
+      if(!trustedAuthRequest(request,corsOrigin))return send({error:"origin_not_allowed"},403);
+      const staff=await authenticateRoles(request,env,["super_admin","admin","chief_editor"]);
+      if(staff.error || staff.session.mustChangePassword)return send({error:staff.error||"password_change_required"},staff.status||403);
+      return suggest(env,await request.json().catch(()=>null),send);
+    }
     if (url.pathname === "/api/admin/post-photo" && request.method === "POST") {
       try { return await stagePhoto(request, env, corsOrigin, ctx); }
       catch { return json({error:"upload_failed"},500,corsOrigin); }
@@ -1185,6 +1250,10 @@ async function handleRequest(request, env, ctx) {
     const publicMediaPath = url.pathname.match(/^\/api\/media\/([^/]+)$/);
 
     if (publicMediaPath && request.method === "GET") {
+      if(url.searchParams.get("size")==="small"){
+        const row=await env.DB.prepare("SELECT jpeg FROM cover_previews WHERE media_id=?").bind(publicMediaPath[1]).first();
+        if(row) return new Response(new Uint8Array(row.jpeg),{headers:{"Content-Type":"image/jpeg","Cache-Control":"public,max-age=604800","X-Content-Type-Options":"nosniff"}});
+      }
       const media = await env.DB.prepare(
         "SELECT object_key, content_type FROM media WHERE id = ? LIMIT 1"
       ).bind(decodeURIComponent(publicMediaPath[1])).first();
@@ -1570,6 +1639,34 @@ async function handleRequest(request, env, ctx) {
       return json({ ok: true, id, roleCode, enabled }, 200, corsOrigin);
     }
 
+    if(url.pathname==="/api/admin/versions" && request.method==="GET"){
+      const staff=await authenticateStaff(request,env);
+      if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
+      const article=url.searchParams.get("article");
+      const version=url.searchParams.get("version");
+      if(version){
+        const row=await env.DB.prepare("SELECT document FROM editorial_snapshots WHERE article_id=? AND id=?").bind(article,version).first();
+        return row?json({document:JSON.parse(row.document)},200,corsOrigin):json({error:"missing"},404,corsOrigin);
+      }
+      const rows=await env.DB.prepare("SELECT s.id,s.saved_at,u.display_name,json_extract(s.document,'$.titleAr') title FROM editorial_snapshots s LEFT JOIN users u ON s.editor=u.id WHERE s.article_id=? ORDER BY s.id DESC LIMIT 20").bind(article).all();
+      return json({versions:rows.results},200,corsOrigin);
+    }
+    if(url.pathname==="/api/admin/trash" && ["GET","POST"].includes(request.method)){
+      const staff=await authenticateRoles(request,env,["super_admin"]);
+      if(staff.error)return json({error:staff.error},staff.status,corsOrigin);
+      if(request.method==="GET"){
+        const rows=await env.DB.prepare("SELECT x.article_id id,t.title,x.removed_at FROM article_trash x LEFT JOIN article_translations t ON t.article_id=x.article_id AND t.language='ar' ORDER BY removed_at DESC LIMIT 100").all();
+        return json({items:rows.results},200,corsOrigin);
+      }
+      if(!trustedAuthRequest(request,corsOrigin))return json({error:"origin_not_allowed"},403,corsOrigin);
+      const id=cleanString((await request.json().catch(()=>null))?.id,80);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE articles SET status='draft',updated_at=CURRENT_TIMESTAMP,updated_by=? WHERE id=? AND id IN (SELECT article_id FROM article_trash)").bind(staff.user.id,id),
+        env.DB.prepare("INSERT INTO audit_logs(actor_user_id,action,entity_type,entity_id) SELECT ?,'article_restored','article',article_id FROM article_trash WHERE article_id=?").bind(staff.user.id,id),
+        env.DB.prepare("DELETE FROM article_trash WHERE article_id=?").bind(id)
+      ]);
+      return json({ok:true},200,corsOrigin);
+    }
     if (adminArticleId && request.method === "DELETE" && !isArticleStatusPath) {
       const staff = await authenticateRoles(request, env, ["super_admin"]);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
@@ -1581,9 +1678,10 @@ async function handleRequest(request, env, ctx) {
       try {
         await env.DB.batch([
           env.DB.prepare(
-            "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'article_permanently_deleted', 'article', ?, ?)"
+            "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'article_trashed', 'article', ?, ?)"
           ).bind(staff.user.id, id, JSON.stringify({ slug: article.slug, title: article.title })),
-          env.DB.prepare("DELETE FROM articles WHERE id = ?").bind(id)
+          env.DB.prepare("INSERT OR IGNORE INTO article_trash(article_id) VALUES(?)").bind(id),
+          env.DB.prepare("UPDATE articles SET status='archived',updated_at=CURRENT_TIMESTAMP,updated_by=? WHERE id=?").bind(staff.user.id,id)
         ]);
       } catch {
         return json({ error: "article_delete_failed" }, 500, corsOrigin);
@@ -1622,6 +1720,7 @@ async function handleRequest(request, env, ctx) {
         const isLocal = String(video.external_url || "").startsWith("/api/media/");
         return {
           ...video,
+          article_title:video.article_title?.replace(/^#/, ""),
           cover_image_url: video.cover_media_id?new URL("/api/media/"+encodeURIComponent(video.cover_media_id),request.url).toString():null,
           is_local: isLocal,
           video_url: isLocal ? new URL(video.external_url, request.url).toString() : null
@@ -1650,8 +1749,9 @@ async function handleRequest(request, env, ctx) {
     if (url.pathname === "/api/admin/editorial/overview" && request.method === "GET") {
       const staff = await authenticateStaff(request,env);
       if (staff.error) return json({error:staff.error},staff.status,corsOrigin);
-      const row = await env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(status='published'),0) AS published, COALESCE(SUM(status='draft'),0) AS drafts, COALESCE(SUM(status='in_review'),0) AS review FROM articles").first();
-      return json({counts:row},200,corsOrigin);
+      const usage=await env.DB.prepare("SELECT COALESCE((SELECT SUM(size_bytes) FROM media),0)+COALESCE((SELECT SUM(size_bytes) FROM pending_photos),0)+COALESCE((SELECT SUM(size) FROM movie_uploads),0) AS bytes").first();
+      const row = await env.DB.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(status='published'),0) AS published, COALESCE(SUM(status='draft'),0) AS drafts, COALESCE(SUM(status='in_review'),0) AS review FROM articles WHERE id NOT IN (SELECT article_id FROM article_trash)").first();
+      return json({counts:{...row,bytes:usage.bytes}},200,corsOrigin);
     }
     if (url.pathname === "/api/admin/editorial/audit" && request.method === "GET") {
       const staff = await authenticateRoles(request,env,["super_admin"]);
@@ -1753,6 +1853,8 @@ async function handleRequest(request, env, ctx) {
         "CASE WHEN a.slug='post-'||a.id AND substr(COALESCE(selected.title,fallback.title),1,1)='#' " +
         "THEN substr(COALESCE(selected.body,fallback.body),1,600) END AS legacy_intro," +
         "(SELECT COUNT(*) FROM article_photos g WHERE g.article_id=a.id) AS photo_count,"+
+        "EXISTS(SELECT 1 FROM cover_previews cp WHERE cp.media_id=a.cover_media_id) AS has_thumb,"+
+        "(SELECT group_concat(media_id) FROM (SELECT media_id FROM article_photos WHERE article_id=a.id AND position BETWEEN 1 AND 3 ORDER BY position)) AS tiles,"+
         "(SELECT COUNT(*) FROM videos v WHERE v.article_id=a.id) AS video_count,"+views+" AS views "+
         "FROM articles a LEFT JOIN categories c ON c.id=a.category_id "+
         "LEFT JOIN article_translations selected ON selected.article_id=a.id AND selected.language=? "+
@@ -1765,6 +1867,7 @@ async function handleRequest(request, env, ctx) {
       const hasMore=rows.length>limit;
       const articles=rows.slice(0,limit).map((article)=>({
         ...displayPost(article),
+        preview_images:article.tiles?.split(",").map(id=>new URL("/api/media/"+encodeURIComponent(id),request.url).toString()),
         cover_image_url:article.cover_media_id
           ? new URL("/api/media/" + encodeURIComponent(article.cover_media_id),request.url).toString()
           : null
@@ -1801,7 +1904,7 @@ async function handleRequest(request, env, ctx) {
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const status = url.searchParams.get("status");
       const allowed = ["draft", "in_review", "approved", "scheduled", "published", "archived"];
-      const filters=[],values=[];
+      const filters=["a.id NOT IN (SELECT article_id FROM article_trash)"],values=[];
       if (allowed.includes(status)) { filters.push("a.status=?"); values.push(status); }
       const q=String(url.searchParams.get("q")||"").trim().slice(0,150);
       if(q){ filters.push("EXISTS (SELECT 1 FROM article_translations t WHERE t.article_id=a.id AND t.title LIKE ? ESCAPE '!')"); values.push("%"+q.replace(/[!%_]/g,c=>"!"+c)+"%"); }
@@ -1880,7 +1983,7 @@ async function handleRequest(request, env, ctx) {
     if (adminArticleId && request.method === "PATCH" && !isArticleStatusPath) {
       const staff = await authenticateStaff(request, env);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
-      const existing = await env.DB.prepare("SELECT id,slug,category_id,cover_media_id FROM articles WHERE id=? LIMIT 1").bind(adminArticleId).first();
+      const existing = await env.DB.prepare("SELECT id,slug,category_id,cover_media_id FROM articles WHERE id=? AND id NOT IN (SELECT article_id FROM article_trash) LIMIT 1").bind(adminArticleId).first();
       if (!existing) return json({ error: "article_not_found" },404,corsOrigin);
       const payload = await request.json().catch(() => null);
       if (!payload || typeof payload !== "object") return json({ error: "invalid_request" },400,corsOrigin);
@@ -1901,7 +2004,7 @@ async function handleRequest(request, env, ctx) {
         const cover = await env.DB.prepare("SELECT id FROM media WHERE id = ? AND content_type LIKE 'image/%' LIMIT 1").bind(coverMediaId).first();
         if (!cover) return json({ error: "invalid_cover_media" }, 400, corsOrigin);
       }
-      const statements=[
+      const statements=[...snapshot(env.DB,adminArticleId,staff.user.id),
         env.DB.prepare("UPDATE articles SET slug=?,category_id=?,is_breaking=?,is_featured=?,cover_media_id=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(slug,categoryId,payload.isBreaking?1:0,payload.isFeatured?1:0,coverMediaId,staff.user.id,adminArticleId),
         env.DB.prepare("INSERT INTO article_translations (article_id,language,title,excerpt,body) VALUES (?,'ar',?,?,?) ON CONFLICT(article_id,language) DO UPDATE SET title=excluded.title,excerpt=excluded.excerpt,body=excluded.body,updated_at=CURRENT_TIMESTAMP")
@@ -1914,6 +2017,9 @@ async function handleRequest(request, env, ctx) {
       else statements.push(env.DB.prepare("DELETE FROM article_translations WHERE article_id=? AND language='fr'").bind(adminArticleId));
       statements.push(env.DB.prepare("INSERT INTO audit_logs (actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,'article_updated','article',?,?)")
         .bind(staff.user.id,adminArticleId,JSON.stringify({slug,titleAr})));
+      if(payload.isBreaking && staff.roles.some(r=>["super_admin","admin","chief_editor"].includes(r))){
+        statements.push(env.DB.prepare("INSERT OR IGNORE INTO alert_queue(article_id) SELECT id FROM articles WHERE id=? AND is_breaking=1 AND status='published' AND published_at>datetime('now','-1 day')").bind(adminArticleId));
+      }
       try { await env.DB.batch(statements); }
       catch { return json({ error:"article_update_failed" },500,corsOrigin); }
       return json({ ok:true,id:adminArticleId,slug },200,corsOrigin);
@@ -1929,11 +2035,12 @@ async function handleRequest(request, env, ctx) {
       if ((nextStatus==="published" || nextStatus==="archived") && !staff.roles.some((role)=>senior.includes(role))) {
         return json({ error:"senior_editor_permission_required" },403,corsOrigin);
       }
-      const exists = await env.DB.prepare("SELECT id FROM articles WHERE id=? LIMIT 1").bind(adminArticleId).first();
+      const exists = await env.DB.prepare("SELECT id FROM articles WHERE id=? AND id NOT IN (SELECT article_id FROM article_trash) LIMIT 1").bind(adminArticleId).first();
       if (!exists) return json({ error:"article_not_found" },404,corsOrigin);
       await env.DB.batch([
-        env.DB.prepare("UPDATE articles SET status=?,published_at=CASE WHEN ?='published' THEN COALESCE(published_at,CURRENT_TIMESTAMP) ELSE NULL END,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        env.DB.prepare("UPDATE articles SET status=?,published_at=CASE WHEN ?='published' THEN COALESCE(published_at,CURRENT_TIMESTAMP) ELSE NULL END,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND id NOT IN (SELECT article_id FROM article_trash)")
           .bind(nextStatus,nextStatus,staff.user.id,adminArticleId),
+        env.DB.prepare("INSERT OR IGNORE INTO alert_queue(article_id) SELECT id FROM articles WHERE id=? AND is_breaking=1 AND status='published'").bind(adminArticleId),
         env.DB.prepare("INSERT INTO audit_logs (actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,'article_status_changed','article',?,?)")
           .bind(staff.user.id,adminArticleId,JSON.stringify({status:nextStatus}))
       ]);

@@ -1,3 +1,5 @@
+import {Assistant} from "./PostReview";
+import {Storage, RestorePanel} from "./EditorialTools";
 import QuickPost from "./QuickPost.jsx";
 import { optimizePhoto } from "./optimizePhoto";
 import AdsManager from "./AdsManager.jsx";
@@ -294,6 +296,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
+      if(articleForm.isBreaking && !window.confirm("هذه المادة موسومة كعاجلة. قد يصل إشعار للمتابعين عند نشرها. حفظ؟"))return;
       const payload = {
         ...articleForm,
         categoryId: articleForm.categoryId || null, coverMediaId: articleForm.coverMediaId || null
@@ -322,12 +325,12 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   }
 
   async function deleteArticle(article) {
-    if (!window.confirm("هل تريد حذف هذا المقال نهائيًا؟ لا يمكن التراجع عن الحذف.")) return;
+    if (!window.confirm("نقل الخبر إلى سلة المحذوفات وإخفاؤه عن القرّاء؟")) return;
     setBusy(true); setError(""); setNotice("");
     try {
       await apiRequest("/api/admin/articles/" + encodeURIComponent(article.id), { method: "DELETE" });
       if (articleId === article.id) resetArticle();
-      setNotice("تم حذف المقال.");
+      setNotice("نُقل الخبر إلى سلة المحذوفات.");
       await loadArticles();
     } catch (requestError) { setError(explainError(requestError)); }
     finally { setBusy(false); }
@@ -506,10 +509,11 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
       {mustChangePassword && <div className="cms-alert cms-alert--warning"><AlertCircle size={18} /><span>يجب تغيير كلمة المرور قبل مواصلة استخدام لوحة الإدارة.</span><button onClick={onChangePassword}>تغيير كلمة المرور</button></div>}
 
       {isAdmin && <div hidden={tab !== "overview"}>
-        <QuickPost categories={categories} busy={busy} setBusy={setBusy}
+        <QuickPost userId={user.id} categories={categories} busy={busy} setBusy={setBusy}
           onPublished={() => { setArticleQuery(""); setArticleStatus(""); setArticleOffset(0);
             Promise.allSettled([loadArticles(0,"",""), loadMedia(), loadVideos(), ...(isSuperAdmin ? [loadAudit()] : [])]);
           }} />
+        <Storage bytes={counts?.bytes}/>
       </div>}
       <div className="cms-welcome"><div><span className="cms-eyebrow">إدارة المنصة</span><h1>لوحة التحكم</h1><p>تحرير المحتوى ومتابعة النشر والوسائط والطاقم الصحفي.</p></div><button className="cms-refresh" onClick={refreshAll} disabled={loading || busy}><RefreshCw size={16} /> تحديث البيانات</button></div>
 
@@ -533,9 +537,16 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
           <section className="cms-panel">
             <div className="cms-panel-heading"><div><span className="cms-eyebrow">التحرير والنشر</span><h2>{articleId ? "تعديل المقال" : "إنشاء مقال جديد"}</h2></div>{articleId && <button className="cms-ghost-button" onClick={()=>{if(confirmDiscard())resetArticle()}}><X size={15} /> إلغاء التعديل</button>}</div>
             <form className="cms-form" onSubmit={saveArticle}>
+              {articleId&&<RestorePanel key={articleId} article={articleId} request={apiRequest} restore={data=>{
+                if(!confirmDiscard())return false;
+                setArticleForm({...EMPTY_ARTICLE,...data,isFeatured:Boolean(data.isFeatured),isBreaking:Boolean(data.isBreaking)});return true;
+              }}/>}
               <label>العنوان بالعربية<input value={articleForm.titleAr} onChange={(e) => updateArticleField("titleAr", e.target.value)} maxLength={240} required /></label>
               <label>مقدمة مختصرة بالعربية<textarea rows="2" value={articleForm.excerptAr} onChange={(e) => updateArticleField("excerptAr", e.target.value)} maxLength={500} /></label>
               <label>نص المقال بالعربية<textarea rows="7" value={articleForm.bodyAr} onChange={(e) => updateArticleField("bodyAr", e.target.value)} required /></label>
+              {canManageAuthors&&articleForm.bodyAr&&<Assistant key={articleId} text={articleForm.bodyAr} disabled={busy} categories={categories} apply={(d,fr)=>{
+                setArticleForm(prev=>({...prev,titleAr:d.title,excerptAr:d.excerpt,bodyAr:d.text,categoryId:categories.find(c=>c.slug===d.category)?.id||prev.categoryId,...(fr?{titleFr:d.titleFr,bodyFr:d.bodyFr,excerptFr:d.excerptFr}:{})}))
+              }}/>}
               <details className="cms-translation"><summary>النسخة الفرنسية (اختياري)</summary>
                 <label lang="fr" dir="ltr">Titre en français<input value={articleForm.titleFr} onChange={(e) => updateArticleField("titleFr", e.target.value)} maxLength={240} /></label>
                 <label lang="fr" dir="ltr">Résumé<textarea rows="2" value={articleForm.excerptFr} onChange={(e) => updateArticleField("excerptFr", e.target.value)} maxLength={500} /></label>
@@ -556,6 +567,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
 
           <section className="cms-panel">
             <div className="cms-panel-heading"><div><span className="cms-eyebrow">سجل المحتوى</span><h2>المقالات ({counts?.total??"—"})</h2></div><button className="cms-ghost-button" onClick={loadArticles}><RefreshCw size={14} /> تحديث</button></div>
+            {isSuperAdmin&&<RestorePanel request={apiRequest} refresh={()=>loadArticles(0)}/>}
             <form className="cms-search" onSubmit={e=>{e.preventDefault();loadArticles(0);}}><input aria-label="بحث في المقالات" value={articleQuery} onChange={e=>setArticleQuery(e.target.value)} placeholder="بحث في العنوان"/><select aria-label="حالة النشر" value={articleStatus} onChange={e=>{setArticleStatus(e.target.value);loadArticles(0,articleQuery,e.target.value);}}><option value="">كل الحالات</option>{Object.entries(STATUS_LABELS).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select><button className="cms-ghost-button" disabled={articleListBusy}>بحث</button></form>
             {!articles.length ? <div className="cms-empty">لا توجد مقالات حتى الآن. ابدأ بإنشاء أول مقال من النموذج.</div> :
               <div className="cms-article-list">{articles.map((article) => (
@@ -566,7 +578,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
                     {article.status !== "in_review" && article.status !== "published" && <button onClick={() => changeArticleStatus(article.id, "in_review")} disabled={busy}>للمراجعة</button>}
                     {isAdmin && article.status !== "published" && <button className="is-publish" onClick={() => changeArticleStatus(article.id, "published")} disabled={busy}>نشر</button>}
                     {article.status === "published" && <button onClick={() => changeArticleStatus(article.id, "draft")} disabled={busy}>إلغاء النشر</button>}
-                    {isSuperAdmin && <button className="is-danger" onClick={() => deleteArticle(article)} disabled={busy}><Trash2 size={14} /></button>}
+                    {isSuperAdmin && <button className="is-danger" aria-label="نقل إلى سلة المحذوفات" onClick={() => deleteArticle(article)} disabled={busy}><Trash2 size={14} /></button>}
                   </div>
                 </article>
               ))}</div>}

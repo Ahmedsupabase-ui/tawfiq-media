@@ -3,3 +3,4 @@ Allow: /
 Disallow: /admin
 Disallow: /api/
 Sitemap: https://tawfiq-media.net/sitemap.xml
+Sitemap: https://tawfiq-media.net/news-sitemap.xml
