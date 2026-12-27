@@ -297,3 +297,13 @@
 .admin-recovery-help { padding-block: 0; }
 .admin-recovery-help summary { cursor: pointer; color: var(--accent); min-height: 44px; padding-block: 10px; font-weight: 700; }
 .admin-recovery-help p { padding-bottom: 12px; }
+
+.admin-private-field { display: flex; align-items: center; position: relative; }
+.admin-private-field input { padding-inline-end: 48px; min-width: 0; }
+.admin-private-field button {
+  position: absolute; inset-inline-end: 2px; width: 44px; height: 44px;
+  display: grid; place-items: center; color: var(--accent); background: transparent; border: 0;
+}
+.admin-form-wrap:has(#setup-secret) { padding-top: 14px; }
+.admin-form-wrap:has(#setup-secret) .admin-description { margin-bottom: 6px; }
+.admin-form-wrap:has(#setup-secret) .admin-submit { margin: 0 0 14px; }

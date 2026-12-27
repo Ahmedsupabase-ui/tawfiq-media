@@ -58,3 +58,7 @@ This branch is a review candidate: do not merge or deploy to production until th
 - Use `FULL_LAYOUT=1 node tests/browser-preview.test.mjs` after building to include all nine viewport widths in the inner-page matrix. The browser setup described above also applies to `node tests/admin-preview.test.mjs`.
 - The public layout lives in `src/components/Chrome.tsx`, story rendering in `src/components/news.tsx`, shared shadcn/ui primitives in `src/components/ui`, and the deferred Embla carousel in `src/components/Rail.tsx`. Keep the home request in `index.html` in sync with the feed in `src/App.jsx`.
 - JPEG conversion to WebP in the media library is optional. It only affects the new file selected for upload. Existing R2 objects and the API contract remain unchanged.
+
+### إعداد تسجيل الدخول على Cloudflare
+
+يُستخدم `AUTH_SETUP_SECRET` لتفعيل حساب المدير المعلّق فقط. يتطلب حفظ كلمات المرور الجديدة والتحقق منها أيضًا سرًا مستقلًا وثابتًا باسم `AUTH_PASSWORD_PEPPER_V1` على خادم API، قيمته 32 بايت عشوائية بترميز Base64. احتفظ به عبر عمليات النشر ولا تستبدله عند تغيير رمز التفعيل. فقدانه يستلزم إعادة تعيين كلمات مرور الحسابات المرتبطة به.

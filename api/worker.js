@@ -1,6 +1,8 @@
 const SESSION_COOKIE = "__Host-tm_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
-const PASSWORD_ITERATIONS = 210000;
+// Hosted Workers reject WebCrypto PBKDF2 above 100,000, even when local workerd accepts it.
+const PASSWORD_ITERATIONS = 100000;
+const PASSWORD_PREFIX = "pbkdf2-sha256-100000+hmac-v1$";
 
 function json(data, status = 200, origin = null, extraHeaders = {}) {
   const headers = new Headers({
@@ -46,7 +48,9 @@ async function sha256(value) {
   return encodeBase64Url(new Uint8Array(digest));
 }
 
-async function derivePassword(password, salt) {
+async function derivePassword(password, salt, env, storedHash = null) {
+  const legacy = Boolean(storedHash && !storedHash.startsWith(PASSWORD_PREFIX));
+  if (!legacy && !env.AUTH_PASSWORD_PEPPER_V1) throw new Error("password_key_unavailable");
   const material = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(password),
@@ -58,9 +62,16 @@ async function derivePassword(password, salt) {
     name: "PBKDF2",
     hash: "SHA-256",
     salt: decodeBase64Url(salt),
-    iterations: PASSWORD_ITERATIONS
+    iterations: legacy ? 210000 : PASSWORD_ITERATIONS
   }, material, 256);
-  return encodeBase64Url(new Uint8Array(bits));
+  if (legacy) return encodeBase64Url(new Uint8Array(bits));
+  // Keep the post-hash HMAC key outside D1, independent of the one-time setup secret.
+  const key = await crypto.subtle.importKey(
+    "raw", decodeBase64Url(env.AUTH_PASSWORD_PEPPER_V1),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const tag = await crypto.subtle.sign("HMAC", key, bits);
+  return PASSWORD_PREFIX + encodeBase64Url(new Uint8Array(tag));
 }
 
 function safeEqual(left, right) {
@@ -519,6 +530,22 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
 
 export default {
   async fetch(request, env) {
+    const pathname = new URL(request.url).pathname;
+    if (!pathname.startsWith("/api/auth/") && pathname !== "/api/admin/team/users") {
+      return handleRequest(request, env);
+    }
+    try {
+      return await handleRequest(request, env);
+    } catch (error) {
+      const origin = request.headers.get("Origin");
+      // Never log request bodies, cookies, salts or database errors.
+      console.error("authentication_unavailable", error?.name, error?.message === "password_key_unavailable" ? "key" : "request");
+      return json({ error: "authentication_unavailable" }, 503, allowedOrigin(origin) ? origin : null);
+    }
+  }
+};
+
+async function handleRequest(request, env) {
     const url = new URL(request.url);
     const requestOrigin = request.headers.get("Origin");
     const corsOrigin = requestOrigin && allowedOrigin(requestOrigin) ? requestOrigin : null;
@@ -864,7 +891,7 @@ export default {
       if ((admins.results || []).length !== 1) return json({ error: "admin_activation_not_available" }, 409, corsOrigin);
       const admin = admins.results[0];
       const salt = randomBase64Url(16);
-      const passwordHash = await derivePassword(newPassword, salt);
+      const passwordHash = await derivePassword(newPassword, salt, env);
       const updated = await env.DB.prepare(
         "UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, auth_provider_id = NULL, updated_at = CURRENT_TIMESTAMP " +
         "WHERE id = ? AND (password_hash IS NULL OR password_salt IS NULL)"
@@ -916,7 +943,7 @@ export default {
         "FROM users WHERE email = ? LIMIT 1"
       ).bind(email).first();
       const salt = user?.password_salt || "dGF3ZmlxLW1lZGlhLXVua25vd24tc2FsdA";
-      const candidate = await derivePassword(password, salt);
+      const candidate = await derivePassword(password, salt, env, user?.password_hash);
       const valid = user && user.status === "active" && user.password_hash && safeEqual(candidate, user.password_hash);
       if (!valid) {
         await env.DB.prepare(
@@ -968,11 +995,11 @@ export default {
       const current = await env.DB.prepare(
         "SELECT password_hash, password_salt FROM users WHERE id = ? LIMIT 1"
       ).bind(session.user.id).first();
-      if (!current?.password_hash || !safeEqual(await derivePassword(currentPassword, current.password_salt), current.password_hash)) {
+      if (!current?.password_hash || !safeEqual(await derivePassword(currentPassword, current.password_salt, env, current.password_hash), current.password_hash)) {
         return json({ error: "current_password_incorrect" }, 401, corsOrigin);
       }
       const salt = randomBase64Url(16);
-      const passwordHash = await derivePassword(newPassword, salt);
+      const passwordHash = await derivePassword(newPassword, salt, env);
       await env.DB.batch([
         env.DB.prepare(
           "UPDATE users SET password_hash = ?, password_salt = ?, must_change_password = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
@@ -1315,7 +1342,7 @@ export default {
       if (!role) return json({ error: "invalid_role" }, 404, corsOrigin);
       const id = crypto.randomUUID();
       const salt = randomBase64Url(16);
-      const passwordHash = await derivePassword(temporaryPassword, salt);
+      const passwordHash = await derivePassword(temporaryPassword, salt, env);
       try {
         await env.DB.batch([
           env.DB.prepare("INSERT INTO users (id, email, display_name, status, password_hash, password_salt, must_change_password) VALUES (?, ?, ?, 'active', ?, ?, 1)")
@@ -1763,5 +1790,4 @@ export default {
     }
 
     return json({ error: "not_found" }, 404, corsOrigin);
-  }
-};
+}

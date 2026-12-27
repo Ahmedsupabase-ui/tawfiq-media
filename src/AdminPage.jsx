@@ -1,6 +1,6 @@
 import "./admin/admin.css";
 import { useEffect, useState } from "react";
-import { LockKeyhole, Sun, Moon } from "lucide-react";
+import { LockKeyhole, Sun, Moon, Eye, EyeOff } from "lucide-react";
 import CmsPanel from "./admin/CmsPanel.jsx";
 
 const API_BASE = "https://api.tawfiq-media.net";
@@ -25,6 +25,8 @@ async function apiRequest(path, options = {}) {
 
 function errorMessage(error) {
   const messages = {
+    authentication_unavailable: "تعذر الاتصال بخدمة الدخول. حاول بعد قليل دون تغيير رمز الاستعادة.",
+    "Failed to fetch": "تعذّر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.",
     invalid_credentials: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
     too_many_attempts: "تم تجاوز عدد محاولات الدخول. حاول بعد 15 دقيقة.",
     invalid_activation_code: "رمز التفعيل غير صحيح.",
@@ -36,6 +38,19 @@ function errorMessage(error) {
     origin_not_allowed: "تعذر التحقق من مصدر الطلب."
   };
   return messages[error?.message] || "تعذر إتمام العملية. حاول مجددًا.";
+}
+
+function PrivateField({ id, label, ...props }) {
+  const [visible, setVisible] = useState(false);
+  const Icon = visible ? EyeOff : Eye;
+  return <>
+    <label htmlFor={id}>{label}</label>
+    <div className="admin-private-field" dir="ltr">
+      <input {...props} id={id} type={visible ? "text" : "password"} autoCapitalize="none" spellCheck={false} required />
+      <button type="button" aria-controls={id} aria-label={(visible ? "إخفاء " : "إظهار ") + label}
+        onClick={() => setVisible(!visible)}><Icon size={20} aria-hidden="true" /></button>
+    </div>
+  </>;
 }
 
 export default function AdminPage({ theme, onThemeChange }) {
@@ -105,7 +120,6 @@ export default function AdminPage({ theme, onThemeChange }) {
   async function handleActivation(event) {
     event.preventDefault(); setError(""); setNotice("");
     if (newPassword.length < 12) { setError("اختر كلمة مرور لا تقل عن 12 حرفًا."); return; }
-    if (newPassword !== confirmPassword) { setError("تأكيد كلمة المرور غير مطابق."); return; }
     setBusy(true);
     try {
       const result = await apiRequest("/api/auth/activate", { method: "POST", body: JSON.stringify({ setupSecret, newPassword }) });
@@ -156,18 +170,17 @@ export default function AdminPage({ theme, onThemeChange }) {
             {mode === "loading" && <div className="admin-loading"><span className="admin-spinner" /><p>جارٍ التحقق من جلسة الدخول…</p></div>}
             {mode === "activate" && <div className="admin-form-wrap">
               <span className="admin-eyebrow">الدخول الأول</span><h1>تفعيل حساب المدير</h1>
-              <p className="admin-description">أدخل رمز الاستعادة مرة واحدة، ثم اختر كلمة مرور جديدة لحسابك الحالي. ستستخدم بريدك وكلمة المرور عند الدخول لاحقًا.</p>
+              <p className="admin-description">أدخل رمز الاستعادة مرة واحدة. بعد التفعيل ستدخل ببريدك وكلمة المرور فقط.</p>
+              <form onSubmit={handleActivation}>
+                <PrivateField id="setup-secret" label="رمز الاستعادة" autoComplete="one-time-code" value={setupSecret} onChange={(e) => setSetupSecret(e.target.value)} />
+                <PrivateField id="new-password" label="كلمة المرور الجديدة" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} aria-describedby="password-help" />
+                <p className="admin-hint" id="password-help">12 حرفًا على الأقل. اضغط على العين لمراجعتها.</p>
+                <button className="admin-submit" disabled={busy}>{busy ? "جارٍ التفعيل…" : "تفعيل الحساب والدخول"}</button>
+              </form>
               <details className="admin-recovery-help">
                 <summary>كيف أحصل على رمز الاستعادة؟</summary>
                 <p>الرمز محفوظ لدى مسؤول الموقع في إعدادات Cloudflare. إذا فُقد، يستطيع المسؤول استبداله من إعدادات الخادم. لا ترسل الرمز أو كلمة المرور في أي محادثة.</p>
               </details>
-              <form onSubmit={handleActivation}>
-                <label htmlFor="setup-secret">رمز الاستعادة</label><input id="setup-secret" type="password" autoComplete="one-time-code" spellCheck={false} value={setupSecret} onChange={(e) => setSetupSecret(e.target.value)} required />
-                <label htmlFor="new-password">كلمة المرور الجديدة</label><input id="new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-                <label htmlFor="confirm-password">تأكيد كلمة المرور</label><input id="confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
-                <p className="admin-hint">استخدم 12 حرفًا على الأقل، ولا تشارك كلمة المرور مع أي شخص.</p>
-                <button className="admin-submit" disabled={busy}>{busy ? "جارٍ التفعيل…" : "تفعيل الحساب والدخول"}</button>
-              </form>
               <button type="button" className="admin-secondary" disabled={busy} onClick={() => switchForm("login")}>العودة لتسجيل الدخول</button>
             </div>}
             {mode === "login" && <div className="admin-form-wrap">
