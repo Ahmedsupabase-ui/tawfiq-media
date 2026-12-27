@@ -140,11 +140,18 @@ async function authenticateRoles(request, env, allowedRoles) {
 
 async function authenticateStaff(request, env) {
   return authenticateRoles(request, env, [
-    "super_admin", "admin", "chief_editor", "editor", "journalist"
+    "publisher", "super_admin", "admin", "chief_editor", "editor", "journalist"
   ]);
 }
 
 const ADMIN_PASSWORD_MIN = 10;
+
+function staffNumber(input) {
+  if (typeof input !== "string" || input.length > 32) return "";
+  const digits = input.replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15))
+    .replace(/[\s()-]/g, "").replace(/^(?:\+|00)222(?=\d{8}$)/, "");
+  return /^\d{4,15}$/.test(digits) ? digits : "";
+}
 
 function validNewPassword(value, minimum = 12) {
   return typeof value === "string" && value.length >= minimum && value.length <= 128;
@@ -239,7 +246,7 @@ async function collectExpiredPhotos(env) {
 async function stagePhoto(request, env, origin, ctx) {
   const fail = (error, status = 400) => json({error}, status, origin);
   if (!origin || !/^multipart\/form-data\s*;/i.test(request.headers.get("Content-Type") || "")) return fail("origin_not_allowed",403);
-  const staff = await authenticateRoles(request, env, ["super_admin","admin"]);
+  const staff = await authenticateRoles(request, env, ["publisher", "super_admin","admin"]);
   if (staff.error) return fail(staff.error,staff.status);
   if (staff.session.mustChangePassword) return fail("password_change_required",403);
   if (Number(request.headers.get("Content-Length")) > 13 * 1024 * 1024) return fail("media_file_too_large",413);
@@ -284,7 +291,7 @@ function attachPhotos(db, ids, articleId, userId) {
 async function quickPublish(request, env, origin) {
   const fail = (error, status = 400) => json({ error }, status, origin);
   if (!origin || !/^multipart\/form-data\s*;/i.test(request.headers.get("Content-Type") || "")) return fail("origin_not_allowed", 403);
-  const staff = await authenticateRoles(request, env, ["super_admin", "admin"]);
+  const staff = await authenticateRoles(request, env, ["publisher", "super_admin", "admin"]);
   if (staff.error) return fail(staff.error, staff.status);
   if (staff.session.mustChangePassword) return fail("password_change_required", 403);
   // Bound memory before parsing multipart. Only a small, optional JPEG poster may accompany video.
@@ -929,6 +936,13 @@ async function handleRequest(request, env, ctx) {
     }
 
 
+    const impression = url.pathname.match(/^\/api\/public\/ads\/([a-zA-Z0-9-]+)\/impression$/);
+    if (impression && request.method === "POST") {
+      if (!trustedAuthRequest(request, corsOrigin)) return json({ error: "origin_not_allowed" }, 403, corsOrigin);
+      await env.DB.prepare("UPDATE ads SET impressions_count=impressions_count+1 WHERE id=? AND status='active' AND (starts_at IS NULL OR datetime(starts_at)<=CURRENT_TIMESTAMP) AND (ends_at IS NULL OR datetime(ends_at)>=CURRENT_TIMESTAMP)")
+        .bind(impression[1]).run();
+      return json({ok:true}, 200, corsOrigin);
+    }
     const adClickMatch=url.pathname.match(new RegExp("^/api/public/ads/([a-zA-Z0-9-]+)/click$"));
     if(adClickMatch&&request.method==="GET"){
       const ad=await env.DB.prepare("SELECT id,target_url FROM ads WHERE id=? AND status='active' AND (starts_at IS NULL OR datetime(starts_at)<=CURRENT_TIMESTAMP) AND (ends_at IS NULL OR datetime(ends_at)>=CURRENT_TIMESTAMP) LIMIT 1").bind(adClickMatch[1]).first();
@@ -942,7 +956,7 @@ async function handleRequest(request, env, ctx) {
       const placement=cleanString(url.searchParams.get("placement"),40),valid=["home_top","home_mid","news_top","article_bottom","footer"];
       if(placement&&!valid.includes(placement))return json({ads:[]},200,corsOrigin);
       const result=await env.DB.prepare("SELECT a.id,a.name,a.placement,a.alt_ar,a.alt_fr,m.id AS media_id FROM ads a JOIN media m ON m.id=a.media_id WHERE a.status='active' AND (a.starts_at IS NULL OR datetime(a.starts_at)<=CURRENT_TIMESTAMP) AND (a.ends_at IS NULL OR datetime(a.ends_at)>=CURRENT_TIMESTAMP) AND (?='' OR a.placement=?) ORDER BY a.sort_order,a.created_at DESC LIMIT 8").bind(placement,placement).all();
-      const rows=result.results||[];if(rows.length)await env.DB.batch(rows.map(x=>env.DB.prepare("UPDATE ads SET impressions_count=impressions_count+1 WHERE id=?").bind(x.id)));
+      const rows=result.results||[];
       return json({ads:rows.map(x=>({id:x.id,name:x.name,placement:x.placement,alt_ar:x.alt_ar,alt_fr:x.alt_fr,image_url:"/api/media/"+x.media_id,click_url:"/api/public/ads/"+x.id+"/click"}))},200,corsOrigin);
     }
     if(url.pathname==="/api/admin/ads"&&request.method==="GET"){
@@ -1104,13 +1118,14 @@ async function handleRequest(request, env, ctx) {
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
       if (!trustedAuthRequest(request, corsOrigin)) return json({ error: "origin_not_allowed" }, 403, corsOrigin);
       const payload = await request.json().catch(() => null);
+      const number = staffNumber(payload?.number ?? payload?.email);
       const email = cleanString(payload?.email, 254).toLowerCase();
       const password = typeof payload?.password === "string" ? payload.password : "";
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password || password.length > 128) {
+      if ((!number && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) || !password || password.length > 128) {
         return json({ error: "invalid_credentials" }, 401, corsOrigin);
       }
 
-      const identifierHash = await sha256(email);
+      const identifierHash = await sha256(number || email);
       const ip = request.headers.get("CF-Connecting-IP") || "unknown";
       const ipHash = await sha256("tawfiq-media-auth-v1:" + ip);
       const attempts = await env.DB.prepare(
@@ -1123,8 +1138,9 @@ async function handleRequest(request, env, ctx) {
 
       const user = await env.DB.prepare(
         "SELECT id, email, display_name, status, password_hash, password_salt, must_change_password " +
-        "FROM users WHERE email = ? LIMIT 1"
-      ).bind(email).first();
+        (number ? "FROM users WHERE id = (SELECT user_id FROM staff_numbers WHERE number = ?)" :
+          "FROM users WHERE email = ? LIMIT 1")
+      ).bind(number || email).first();
       const salt = user?.password_salt || "dGF3ZmlxLW1lZGlhLXVua25vd24tc2FsdA";
       const candidate = await derivePassword(password, salt, env, user?.password_hash);
       const valid = user && user.status === "active" && user.password_hash && safeEqual(candidate, user.password_hash);
@@ -1174,7 +1190,7 @@ async function handleRequest(request, env, ctx) {
       const payload = await request.json().catch(() => null);
       const currentPassword = typeof payload?.currentPassword === "string" ? payload.currentPassword : "";
       const newPassword = typeof payload?.newPassword === "string" ? payload.newPassword : "";
-      if (!validNewPassword(newPassword, session.roles.includes("super_admin") ? ADMIN_PASSWORD_MIN : 12)) return json({ error: "password_too_weak" }, 400, corsOrigin);
+      if (!validNewPassword(newPassword, session.roles.some(r => ["super_admin","publisher"].includes(r)) ? ADMIN_PASSWORD_MIN : 12)) return json({ error: "password_too_weak" }, 400, corsOrigin);
       const current = await env.DB.prepare(
         "SELECT password_hash, password_salt FROM users WHERE id = ? LIMIT 1"
       ).bind(session.user.id).first();
@@ -1215,7 +1231,7 @@ async function handleRequest(request, env, ctx) {
     if(url.pathname==="/api/admin/movie-part" && request.method==="POST"){
       const send=(data,status=200)=>json(data,status,corsOrigin);
       if(!corsOrigin || !request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))return send({error:"origin_not_allowed"},403);
-      const staff=await authenticateRoles(request,env,["super_admin","admin"]);
+      const staff=await authenticateRoles(request,env,["publisher", "super_admin","admin"]);
       if(staff.error || staff.session.mustChangePassword)return send({error:staff.error||"password_change_required"},staff.status||403);
       try{return await moviePart(env,request,staff.user.id,send,postAsset)}
       catch{return send({error:"upload_failed"},503)}
@@ -1223,7 +1239,7 @@ async function handleRequest(request, env, ctx) {
     if(url.pathname==="/api/admin/suggest" && request.method==="POST"){
       const send=(data,status=200)=>json(data,status,corsOrigin);
       if(!trustedAuthRequest(request,corsOrigin))return send({error:"origin_not_allowed"},403);
-      const staff=await authenticateRoles(request,env,["super_admin","admin","chief_editor"]);
+      const staff=await authenticateRoles(request,env,["publisher", "super_admin","admin","chief_editor"]);
       if(staff.error || staff.session.mustChangePassword)return send({error:staff.error||"password_change_required"},staff.status||403);
       return suggest(env,await request.json().catch(()=>null),send);
     }
@@ -1294,7 +1310,7 @@ async function handleRequest(request, env, ctx) {
     }
 
     if (url.pathname === "/api/admin/media" && request.method === "GET") {
-      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "media_manager", "chief_editor"]);
+      const staff = await authenticateRoles(request, env, ["publisher", "super_admin", "admin", "media_manager", "chief_editor"]);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const result = await env.DB.prepare(
         "SELECT id, original_name, content_type, size_bytes, alt_ar, alt_fr, uploaded_by, created_at FROM media ORDER BY created_at DESC LIMIT 200"
@@ -1305,7 +1321,7 @@ async function handleRequest(request, env, ctx) {
     }
 
     if (url.pathname === "/api/admin/media" && request.method === "POST") {
-      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "media_manager"]);
+      const staff = await authenticateRoles(request, env, ["publisher", "super_admin", "admin", "media_manager"]);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const form = await request.formData().catch(() => null);
       const file = form && form.get("file");
@@ -1357,9 +1373,9 @@ async function handleRequest(request, env, ctx) {
       const usage = await env.DB.prepare(
         "SELECT (SELECT COUNT(*) FROM articles WHERE cover_media_id = ?) AS article_usage, (SELECT COUNT(*) FROM authors WHERE avatar_media_id = ?) AS author_usage, " +
         "(SELECT COUNT(*) FROM videos WHERE external_url = ?) AS video_usage, " +
-        "(SELECT COUNT(*) FROM article_photos WHERE media_id=?) AS album_usage"
-      ).bind(id, id, "/api/media/" + id,id).first();
-      if (usage?.album_usage || usage?.video_usage || (usage?.article_usage || 0) > 0 || (usage?.author_usage || 0) > 0) {
+        "(SELECT COUNT(*) FROM article_photos WHERE media_id=?) AS album_usage, (SELECT COUNT(*) FROM ads WHERE media_id=?) AS ad_usage"
+      ).bind(id, id, "/api/media/" + id,id,id).first();
+      if (usage?.ad_usage || usage?.album_usage || usage?.video_usage || (usage?.article_usage || 0) > 0 || (usage?.author_usage || 0) > 0) {
         return json({ error: "media_in_use" }, 409, corsOrigin);
       }
       try {
@@ -1377,7 +1393,7 @@ async function handleRequest(request, env, ctx) {
     }
 
     if (url.pathname === "/api/admin/videos" && request.method === "GET") {
-      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor", "editor", "journalist"]);
+      const staff = await authenticateRoles(request, env, ["publisher", "super_admin", "admin", "chief_editor", "editor", "journalist"]);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const [videos, articles] = await Promise.all([
         env.DB.prepare(
@@ -1398,7 +1414,7 @@ async function handleRequest(request, env, ctx) {
     }
 
     if (url.pathname === "/api/admin/videos" && request.method === "POST") {
-      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor", "editor", "journalist"]);
+      const staff = await authenticateRoles(request, env, ["publisher", "super_admin", "admin", "chief_editor", "editor", "journalist"]);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const payload = await request.json().catch(() => null);
       const articleId = cleanString(payload?.articleId, 80);
@@ -1421,7 +1437,7 @@ async function handleRequest(request, env, ctx) {
     }
 
     if (adminVideoPath && request.method === "PATCH") {
-      const staff = await authenticateRoles(request, env, ["super_admin", "admin", "chief_editor", "editor", "journalist"]);
+      const staff = await authenticateRoles(request, env, ["publisher", "super_admin", "admin", "chief_editor", "editor", "journalist"]);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const id = decodeURIComponent(adminVideoPath[1]);
       const current = await env.DB.prepare("SELECT id,external_url,provider,external_id FROM videos WHERE id = ? LIMIT 1").bind(id).first();
@@ -1540,6 +1556,36 @@ async function handleRequest(request, env, ctx) {
       const staff = await authenticateRoles(request, env, ["super_admin"]);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const payload = await request.json().catch(() => null);
+      if (!trustedAuthRequest(request, corsOrigin)) return json({ error: "origin_not_allowed" }, 403, corsOrigin);
+      if (payload && Object.hasOwn(payload, "number")) {
+        const number = staffNumber(payload.number);
+        if (!number) return json({ error: "invalid_number" }, 400, corsOrigin);
+        if (!validNewPassword(payload.password, ADMIN_PASSWORD_MIN) || !payload.password.trim()) {
+          return json({ error: "password_too_weak" }, 400, corsOrigin);
+        }
+        const existing = () => env.DB.prepare("SELECT user_id FROM staff_numbers WHERE number=?").bind(number).first();
+        if (await existing()) return json({ error: "number_taken" }, 409, corsOrigin);
+        const role = await env.DB.prepare("SELECT id FROM roles WHERE code='publisher'").first();
+        if (!role) return json({ error: "invalid_role" }, 503, corsOrigin);
+        const id = crypto.randomUUID();
+        const displayName = "ناشر · " + number.slice(-4);
+        const salt = randomBase64Url(16);
+        const hash = await derivePassword(payload.password, salt, env);
+        try {
+          await env.DB.batch([
+            env.DB.prepare("INSERT INTO users (id, display_name, status, password_hash, password_salt, must_change_password) VALUES (?, ?, 'active', ?, ?, 0)")
+              .bind(id, displayName, hash, salt),
+            env.DB.prepare("INSERT INTO staff_numbers (number, user_id) VALUES (?, ?)").bind(number, id),
+            env.DB.prepare("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)").bind(id, role.id),
+            env.DB.prepare("INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'team_user_created', 'user', ?, ?)")
+              .bind(staff.user.id, id, JSON.stringify({ roleCode: "publisher" }))
+          ]);
+        } catch {
+          if (await existing()) return json({ error: "number_taken" }, 409, corsOrigin);
+          return json({ error: "team_user_create_failed" }, 500, corsOrigin);
+        }
+        return json({ ok: true, user: { id, number, display_name: displayName, roles: ["publisher"] } }, 201, corsOrigin);
+      }
       const email = cleanString(payload?.email, 254).toLowerCase();
       const displayName = cleanString(payload?.displayName, 120);
       const roleCode = cleanString(payload?.roleCode, 40);
@@ -1580,7 +1626,7 @@ async function handleRequest(request, env, ctx) {
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const [users, roles] = await Promise.all([
         env.DB.prepare(
-          "SELECT u.id, u.email, u.display_name, u.status, u.created_at, GROUP_CONCAT(r.code, ',') AS role_codes " +
+          "SELECT u.id, u.email, u.display_name, u.status, u.created_at, (SELECT number FROM staff_numbers WHERE user_id=u.id) AS number, GROUP_CONCAT(r.code, ',') AS role_codes " +
           "FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id " +
           "GROUP BY u.id ORDER BY u.created_at DESC"
         ).all(),
@@ -1600,6 +1646,7 @@ async function handleRequest(request, env, ctx) {
       const member = await env.DB.prepare("SELECT id FROM users WHERE id = ? LIMIT 1").bind(id).first();
       if (!member) return json({ error: "team_member_not_found" }, 404, corsOrigin);
       await env.DB.batch([
+        ...(status === "suspended" ? [env.DB.prepare("DELETE FROM auth_sessions WHERE user_id=?").bind(id)] : []),
         env.DB.prepare("UPDATE users SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(status, id),
         env.DB.prepare(
           "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details_json) VALUES (?, 'team_member_status_changed', 'user', ?, ?)"
@@ -1616,6 +1663,9 @@ async function handleRequest(request, env, ctx) {
       const roleCode = cleanString(payload?.roleCode, 40);
       const enabled = payload?.enabled === true;
       if (!roleCode) return json({ error: "invalid_role" }, 400, corsOrigin);
+      if (roleCode === "publisher" || await env.DB.prepare("SELECT 1 FROM staff_numbers WHERE user_id=?").bind(id).first()) {
+        return json({ error: "fixed_publisher_role" }, 403, corsOrigin);
+      }
       if (id === staff.user.id && roleCode === "super_admin" && !enabled) {
         return json({ error: "cannot_remove_own_super_admin" }, 403, corsOrigin);
       }
@@ -1668,7 +1718,7 @@ async function handleRequest(request, env, ctx) {
       return json({ok:true},200,corsOrigin);
     }
     if (adminArticleId && request.method === "DELETE" && !isArticleStatusPath) {
-      const staff = await authenticateRoles(request, env, ["super_admin"]);
+      const staff = await authenticateRoles(request, env, ["publisher", "super_admin"]);
       if (staff.error) return json({ error: staff.error }, staff.status, corsOrigin);
       const id = adminArticleId;
       const article = await env.DB.prepare(
@@ -2017,7 +2067,7 @@ async function handleRequest(request, env, ctx) {
       else statements.push(env.DB.prepare("DELETE FROM article_translations WHERE article_id=? AND language='fr'").bind(adminArticleId));
       statements.push(env.DB.prepare("INSERT INTO audit_logs (actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,'article_updated','article',?,?)")
         .bind(staff.user.id,adminArticleId,JSON.stringify({slug,titleAr})));
-      if(payload.isBreaking && staff.roles.some(r=>["super_admin","admin","chief_editor"].includes(r))){
+      if(payload.isBreaking && staff.roles.some(r=>["publisher", "super_admin","admin","chief_editor"].includes(r))){
         statements.push(env.DB.prepare("INSERT OR IGNORE INTO alert_queue(article_id) SELECT id FROM articles WHERE id=? AND is_breaking=1 AND status='published' AND published_at>datetime('now','-1 day')").bind(adminArticleId));
       }
       try { await env.DB.batch(statements); }
@@ -2031,7 +2081,7 @@ async function handleRequest(request, env, ctx) {
       const payload = await request.json().catch(() => null);
       const nextStatus = payload && payload.status;
       if (!["draft","in_review","published","archived"].includes(nextStatus)) return json({ error:"invalid_status" },400,corsOrigin);
-      const senior = ["super_admin","admin","chief_editor"];
+      const senior = ["publisher", "super_admin","admin","chief_editor"];
       if ((nextStatus==="published" || nextStatus==="archived") && !staff.roles.some((role)=>senior.includes(role))) {
         return json({ error:"senior_editor_permission_required" },403,corsOrigin);
       }

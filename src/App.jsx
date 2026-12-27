@@ -140,6 +140,59 @@ function CategoryCard({ category, lang, onSelect }) {
   );
 }
 
+function SponsorLink({lang, compact = false}) {
+  const ar = lang === "ar";
+  const message = ar
+    ? "السلام عليكم، أود معرفة أسعار الإعلان والرعاية على موقع التوفيق ميديا والمساحات المتاحة."
+    : "Bonjour, je souhaite connaître les tarifs et les espaces disponibles pour une publicité ou un partenariat avec Tawfiq Media.";
+  return <aside className={"sponsor-invite" + (compact ? " is-compact" : "")}>
+    <div>
+      <strong>{ar ? "الإعلانات والرعاية" : "Publicité et partenariats"}</strong>
+      {!compact && <p>{ar ? "للحجز ومعرفة الأسعار، تواصل مع التوفيق ميديا عبر واتساب." : "Contactez Tawfiq Media sur WhatsApp pour les tarifs et réservations."}</p>}
+    </div>
+    <a href={"https://wa.me/" + BRAND.phoneInternational.replace(/\D/g, "") + "?text=" + encodeURIComponent(message)}
+       target="_blank" rel="noopener noreferrer"><MessageCircle size={18} aria-hidden/>{ar ? "أعلن معنا" : "Nous contacter"}</a>
+  </aside>;
+}
+
+function AdImage({ad, lang}) {
+  const image = useRef(null);
+  useEffect(() => {
+    const node = image.current;
+    if (!node || !window.IntersectionObserver) return;
+    let timer;
+    let visible = false;
+    let counted = false;
+    function schedule() {
+      clearTimeout(timer);
+      if (!counted && visible && node.naturalWidth && !document.hidden) {
+        timer = setTimeout(() => {
+          if (document.hidden) return;
+          counted = true;
+          fetch(API_BASE + "/api/public/ads/" + encodeURIComponent(ad.id) + "/impression", {
+            method: "POST", headers: {"Content-Type": "application/json"}, body: "{}", credentials: "omit"
+          }).catch(() => {});
+        }, 1000);
+      }
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.intersectionRatio >= 0.5;
+      schedule();
+    }, {threshold: 0.5});
+    observer.observe(node);
+    node.addEventListener("load", schedule);
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      node.removeEventListener("load", schedule);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [ad.id]);
+  return <img ref={image} src={API_BASE + ad.image_url} loading="lazy"
+    alt={(lang === "fr" ? ad.alt_fr : ad.alt_ar) || ad.name} />;
+}
+
 function AdSlot({ lang, placement }) {
   const [ads, setAds] = useState([]);
   useEffect(() => {
@@ -155,12 +208,15 @@ function AdSlot({ lang, placement }) {
       active = false;
     };
   }, [placement]);
-  if (!ads.length) return null;
+  const partners = placement === "home_mid";
+  const article = placement === "article_bottom";
+  if (!ads.length && !partners && !article) return null;
   return (
     <section
       className={"ad-slot ad-slot--" + placement}
       aria-label={lang === "ar" ? "إعلانات ورعاية" : "Publicités et partenariats"}
     >
+      {partners && ads.length > 0 && <h2>{lang === "ar" ? "الداعمون" : "Nos partenaires"}</h2>}
       {ads.map((a) => (
         <a
           className="ad-card"
@@ -169,17 +225,14 @@ function AdSlot({ lang, placement }) {
           target="_blank"
           rel="sponsored noopener noreferrer"
         >
-          <img
-            src={API_BASE + a.image_url}
-            alt={lang === "fr" ? a.alt_fr || a.name : a.alt_ar || a.name}
-            loading="lazy"
-          />
+          <AdImage ad={a} lang={lang} />
           <span>
             <small>{lang === "ar" ? "إعلان" : "PUBLICITÉ"}</small>
             <strong>{a.name}</strong>
           </span>
         </a>
       ))}
+      {(partners || article) && <SponsorLink lang={lang} compact={article || ads.length > 0}/>}
     </section>
   );
 }
@@ -763,6 +816,7 @@ function CategoryPage({ lang, copy, slug, setPage, onBack }) {
         {lang === "ar" ? "كل الأقسام" : "Toutes les rubriques"}
       </button>
       <PageIntro title={category[lang]} icon={Newspaper} />
+      <AdSlot lang={lang} placement="news_top" />
       <ArticleCollection
         key={lang + slug}
         lang={lang}
@@ -1494,6 +1548,7 @@ function ContactPage({ lang, copy }) {
   return (
     <main className="inner-page container">
       <PageIntro title={copy.contactHeading} description={copy.contactText} icon={MessageCircle} />
+      <SponsorLink lang={lang}/>
       <div className="contact-grid">
         <a className="contact-card" href={BRAND.facebook} target="_blank" rel="noreferrer">
           <span className="contact-icon">

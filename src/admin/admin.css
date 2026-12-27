@@ -440,3 +440,32 @@
 .quick-post .album-select img {max-height:160px}
 .quick-post .quick-heading label {color:var(--accent)}
 @media(max-width:540px){.quick-post .quick-summary button {min-height:44px;font-size:.8rem}.quick-post .quick-actions .cms-primary-button {min-width:88px}.quick-post #quick-body{min-height:88px}}
+
+.cms-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 10px;
+}
+.cms-shortcuts button { padding-inline: 6px; font-size: .9rem; white-space: normal; min-height: 44px; }
+.cms-shortcuts svg { flex-shrink: 0; }
+.cms-tabs { scroll-margin-top: 12px; }
+.cms-email-invite { border-block-start: 1px solid var(--line); margin-block-start: 18px; }
+.cms-email-invite summary { cursor: pointer; color: var(--accent); padding-block: 14px; font-weight: 600; }
+.publisher-password { position: relative; }
+.publisher-password label { display: grid; gap: 7px; font-weight: 600; }
+.cms-form .publisher-password input:not([type="checkbox"]):not([type="file"]) { padding-left: 48px; }
+.publisher-password button {
+  position: absolute;
+  left: 1px;
+  bottom: 1px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+@media (min-width: 720px) {
+  .cms-shortcuts { display: flex; }
+  .cms-shortcuts button { padding-inline: 16px; }
+}

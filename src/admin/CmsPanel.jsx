@@ -6,14 +6,14 @@ import AdsManager from "./AdsManager.jsx";
 import AnalyticsPanel from "./AnalyticsPanel.jsx";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlertCircle, BookOpen, Eye, LayoutDashboard, Check, Copy, Facebook, Megaphone,
+  Activity, AlertCircle, BookOpen, Eye, EyeOff, UserPlus, LayoutDashboard, Check, Copy, Facebook, Megaphone,
   FileImage, ImagePlus, LogOut, Newspaper, Plus,
   RefreshCw, Save, Shield, Trash2, UploadCloud, Users, Video, X
 } from "lucide-react";
 
 const API_BASE = "https://api.tawfiq-media.net";
 const ROLE_LABELS = {
-  super_admin: "مدير أعلى", admin: "مدير", chief_editor: "رئيس تحرير",
+  publisher: "ناشر", super_admin: "مدير أعلى", admin: "مدير", chief_editor: "رئيس تحرير",
   editor: "محرر", journalist: "صحفي", media_manager: "مدير الوسائط"
 };
 const STATUS_LABELS = {
@@ -38,6 +38,59 @@ async function apiRequest(path, options = {}) {
     throw error;
   }
   return payload;
+}
+
+function PublisherForm({ reload }) {
+  const [busy, setBusy] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { user } = await apiRequest("/api/admin/team/users", {
+        method: "POST",
+        body: JSON.stringify({ number: fields.get("number"), password: fields.get("password") })
+      });
+      form.reset();
+      setVisible(false);
+      setNotice("تم إنشاء الحساب " + user.number + ". يمكن للناشر الدخول الآن بالرقم وكلمة المرور.");
+      await reload().catch(() => setError("تعذّر تحديث القائمة. حدّث البيانات لعرض الحساب."));
+    } catch (err) {
+      const errors = {
+        number_taken: "الرقم مستخدم بالفعل. اختر رقمًا آخر أو راجع حسابات الفريق.",
+        invalid_number: "استخدم رقمًا من 4 إلى 15 خانة.",
+        password_too_weak: "اختر كلمة مرور من 10 إلى 128 حرفًا."
+      };
+      setError(errors[err.message] || explainError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form className="cms-form" onSubmit={submit}>
+    <p className="cms-hint">يمكن للناشر نشر جميع الأخبار وتعديلها ونقلها إلى السلة. لا يمكنه إدارة الحسابات أو الإعلانات.</p>
+    <label>رقم الحساب
+      <input name="number" dir="ltr" inputMode="numeric" autoComplete="off" required maxLength={32} placeholder="4 إلى 15 رقمًا" />
+    </label>
+    <div className="publisher-password">
+      <label>كلمة المرور
+        <input name="password" dir="ltr" type={visible ? "text" : "password"} autoComplete="new-password" minLength={10} maxLength={128} required placeholder="10 أحرف على الأقل" />
+      </label>
+      <button type="button" aria-label={visible ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"} onClick={() => setVisible(!visible)}>
+        {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
+      </button>
+    </div>
+    <button className="cms-primary-button" disabled={busy}><UserPlus size={17}/>{busy ? "جارٍ الإنشاء…" : "إنشاء حساب الناشر"}</button>
+    {error && <div role="alert" className="cms-alert cms-alert--error">{error}</div>}
+    {notice && <div role="status" className="cms-alert cms-alert--success">{notice}</div>}
+  </form>;
 }
 
 function explainError(error) {
@@ -90,9 +143,11 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   const roles = user?.roles || [];
   const isSuperAdmin = roles.includes("super_admin");
   const isAdmin = isSuperAdmin || roles.includes("admin");
-  const canManageMedia = isAdmin || roles.includes("media_manager");
+  const isPublisher = roles.includes("publisher");
+  const canPublish = isAdmin || isPublisher;
+  const canManageMedia = canPublish || roles.includes("media_manager");
   const canManageAuthors = isAdmin || roles.includes("chief_editor");
-  const canManageVideos = roles.some((role) => ["super_admin", "admin", "chief_editor", "editor", "journalist"].includes(role));
+  const canManageVideos = isPublisher || roles.some((role) => ["super_admin", "admin", "chief_editor", "editor", "journalist"].includes(role));
 
   const [tab, setTab] = useState("overview");
   const [busy, setBusy] = useState(false);
@@ -115,6 +170,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   const [articleStatus,setArticleStatus] = useState("");
   const [articleOffset,setArticleOffset] = useState(0);
   const [articleHasMore,setArticleHasMore] = useState(false);
+  const [openingArticle, setOpeningArticle] = useState("");
   const [articleListBusy,setArticleListBusy] = useState(false);
   const [preview,setPreview] = useState("");
   const [baseline,setBaseline] = useState(JSON.stringify(EMPTY_ARTICLE));
@@ -209,6 +265,12 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
     setFacebookSummary(history.summary||null);
   }
 
+  useEffect(() => {
+    if (tab === "users" || tab === "ads") {
+      document.querySelector(".cms-tabs .is-active")?.scrollIntoView({block: "start", inline: "center"});
+    }
+  }, [tab]);
+
   async function refreshAll() {
     setLoading(true);
     setError("");
@@ -266,7 +328,8 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   }
 
   async function editArticle(id) {
-    if(!confirmDiscard())return;
+    if (busy || openingArticle || !confirmDiscard()) return;
+    setOpeningArticle(id);
     setError("");
     setNotice("");
     try {
@@ -282,8 +345,9 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
       };
       setArticleForm(next);setBaseline(JSON.stringify(next));setPreview("");clearRecovery();
       setTab("articles");
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      document.getElementById("article-editor")?.scrollIntoView({block: "start"});
     } catch (requestError) { setError(explainError(requestError)); }
+    finally { setOpeningArticle(""); }
   }
 
   function resetArticle() {
@@ -508,7 +572,12 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
 
       {mustChangePassword && <div className="cms-alert cms-alert--warning"><AlertCircle size={18} /><span>يجب تغيير كلمة المرور قبل مواصلة استخدام لوحة الإدارة.</span><button onClick={onChangePassword}>تغيير كلمة المرور</button></div>}
 
-      {isAdmin && <div hidden={tab !== "overview"}>
+      {isSuperAdmin && tab === "overview" && <div className="cms-shortcuts">
+        <button className="cms-ghost-button" disabled={loading || busy} onClick={() => setTab("users")}><UserPlus size={17}/> إضافة حساب</button>
+        <button className="cms-ghost-button" disabled={loading || busy} onClick={() => setTab("ads")}><Megaphone size={17}/> الإعلانات والداعمون</button>
+      </div>}
+      {isPublisher && <button className="cms-ghost-button" disabled={busy} onClick={onChangePassword}>تغيير كلمة المرور</button>}
+      {canPublish && <div hidden={tab !== "overview"}>
         <QuickPost userId={user.id} categories={categories} busy={busy} setBusy={setBusy}
           onPublished={() => { setArticleQuery(""); setArticleStatus(""); setArticleOffset(0);
             Promise.allSettled([loadArticles(0,"",""), loadMedia(), loadVideos(), ...(isSuperAdmin ? [loadAudit()] : [])]);
@@ -534,7 +603,8 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
       {!loading&&tab==="audit"&&isSuperAdmin&&<section className="cms-panel"><div className="cms-panel-heading"><h2>آخر 50 عملية</h2><button className="cms-ghost-button" onClick={()=>loadAudit().catch(e=>setError(explainError(e)))}>تحديث</button></div>{audit.length?audit.map((log,i)=><div className="cms-audit-row" key={i}><strong dir="ltr">{log.action}</strong><span>{log.entity_type}</span><small dir="ltr">{log.created_at}</small></div>):<p className="cms-empty">لا توجد عمليات مسجلة.</p>}</section>}
       {!loading && tab === "articles" && (
         <div className="cms-content-grid">
-          <section className="cms-panel">
+          <section id="article-editor" className="cms-panel" aria-busy={!!openingArticle}>
+            {openingArticle ? <div className="cms-loading" role="status"><span className="admin-spinner"/>جارٍ فتح المقال…</div> : <>
             <div className="cms-panel-heading"><div><span className="cms-eyebrow">التحرير والنشر</span><h2>{articleId ? "تعديل المقال" : "إنشاء مقال جديد"}</h2></div>{articleId && <button className="cms-ghost-button" onClick={()=>{if(confirmDiscard())resetArticle()}}><X size={15} /> إلغاء التعديل</button>}</div>
             <form className="cms-form" onSubmit={saveArticle}>
               {articleId&&<RestorePanel key={articleId} article={articleId} request={apiRequest} restore={data=>{
@@ -563,6 +633,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
               {preview&&<div className="cms-preview" dir={preview==="ar"?"rtl":"ltr"} lang={preview}><button type="button" className="cms-ghost-button" onClick={()=>setPreview(preview==="ar"?"fr":"ar")}>{preview==="ar"?"Français":"العربية"}</button><h3>{preview==="ar"?articleForm.titleAr:articleForm.titleFr}</h3><p>{preview==="ar"?articleForm.excerptAr:articleForm.excerptFr}</p>{articleForm.coverMediaId&&<img src={API_BASE+"/api/media/"+encodeURIComponent(articleForm.coverMediaId)} alt={media.find(m=>m.id===articleForm.coverMediaId)?.alt_ar||""}/>}<p>{preview==="ar"?articleForm.bodyAr:articleForm.bodyFr}</p></div>}
               <p className="cms-hint">يجب إدخال العنوان والنص العربي. يمكنك إضافة الترجمة الفرنسية عند توفرها.</p>
             </form>
+            </>}
           </section>
 
           <section className="cms-panel">
@@ -574,11 +645,11 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
                 <article className="cms-article-row" key={article.id}>
                   <div className="cms-article-main"><strong>{article.title_ar || article.title_fr || article.slug}</strong><span>{article.slug} · {STATUS_LABELS[article.status] || article.status}</span></div>
                   <div className="cms-article-actions">
-                    <button onClick={() => editArticle(article.id)} aria-label="تعديل المقال">تحرير</button>
+                    <button disabled={busy || !!openingArticle} onClick={() => editArticle(article.id)} aria-label="تعديل المقال">{openingArticle === article.id ? "جارٍ الفتح…" : "تحرير"}</button>
                     {article.status !== "in_review" && article.status !== "published" && <button onClick={() => changeArticleStatus(article.id, "in_review")} disabled={busy}>للمراجعة</button>}
-                    {isAdmin && article.status !== "published" && <button className="is-publish" onClick={() => changeArticleStatus(article.id, "published")} disabled={busy}>نشر</button>}
+                    {canPublish && article.status !== "published" && <button className="is-publish" onClick={() => changeArticleStatus(article.id, "published")} disabled={busy}>نشر</button>}
                     {article.status === "published" && <button onClick={() => changeArticleStatus(article.id, "draft")} disabled={busy}>إلغاء النشر</button>}
-                    {isSuperAdmin && <button className="is-danger" aria-label="نقل إلى سلة المحذوفات" onClick={() => deleteArticle(article)} disabled={busy}><Trash2 size={14} /></button>}
+                    {(isSuperAdmin || isPublisher) && <button className="is-danger" aria-label="نقل إلى سلة المحذوفات" onClick={() => deleteArticle(article)} disabled={busy}><Trash2 size={14} /></button>}
                   </div>
                 </article>
               ))}</div>}
@@ -600,7 +671,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
             </form>
           </section>
           <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">مكتبة النشر</span><h2>الفيديوهات المرتبطة</h2></div></div>
-            {!videos.length ? <div className="cms-empty">لا توجد فيديوهات مرتبطة بالمقالات بعد.</div> : <div className="cms-article-list">{videos.map((video) => <article className="cms-article-row" key={video.id}><div className="cms-article-main"><strong>{video.title || video.article_title || "فيديو"}</strong><span>{video.external_url?.startsWith("/api/media/") ? "فيديو مرفوع" : video.provider} · {video.article_title || video.article_slug}</span><a href={video.external_url?.startsWith("/api/media/") ? API_BASE + video.external_url : video.external_url} target="_blank" rel="noreferrer">فتح الرابط</a></div><div className="cms-article-actions"><button onClick={() => editVideo(video)}>تعديل</button><button className="is-danger" onClick={() => deleteVideo(video)} disabled={busy}><Trash2 size={14} /></button></div></article>)}</div>}
+            {!videos.length ? <div className="cms-empty">لا توجد فيديوهات مرتبطة بالمقالات بعد.</div> : <div className="cms-article-list">{videos.map((video) => <article className="cms-article-row" key={video.id}><div className="cms-article-main"><strong>{video.title || video.article_title || "فيديو"}</strong><span>{video.external_url?.startsWith("/api/media/") ? "فيديو مرفوع" : video.provider} · {video.article_title || video.article_slug}</span><a href={video.external_url?.startsWith("/api/media/") ? API_BASE + video.external_url : video.external_url} target="_blank" rel="noreferrer">فتح الرابط</a></div><div className="cms-article-actions"><button onClick={() => editVideo(video)}>تعديل</button>{canManageAuthors && <button className="is-danger" onClick={() => deleteVideo(video)} disabled={busy}><Trash2 size={14} /></button>}</div></article>)}</div>}
           </section>
         </div>
       )}
@@ -620,7 +691,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
             </form>
           </section>
           <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">R2 Storage</span><h2>الملفات المحفوظة ({media.length})</h2></div></div>
-            {!media.length ? <div className="cms-empty">مكتبة الوسائط فارغة. ارفع أول صورة لاستخدامها في الأخبار أو صور الطاقم.</div> : <div className="cms-media-grid">{media.map((item) => <article className="cms-media-card" key={item.id}>{item.content_type?.startsWith("video/") ? <video src={API_BASE + item.url} controls preload="none" playsInline aria-label={item.original_name} /> : <img src={API_BASE + item.url} alt={item.alt_ar || item.original_name} loading="lazy" />}<div><strong>{item.original_name}</strong><small>{formatBytes(item.size_bytes)} · {item.content_type}</small><div><button onClick={() => copyValue(API_BASE + item.url)}><Copy size={13} /> نسخ الرابط</button><button className="is-danger" onClick={() => deleteMedia(item)}><Trash2 size={13} /> حذف</button></div></div></article>)}</div>}
+            {!media.length ? <div className="cms-empty">مكتبة الوسائط فارغة. ارفع أول صورة لاستخدامها في الأخبار أو صور الطاقم.</div> : <div className="cms-media-grid">{media.map((item) => <article className="cms-media-card" key={item.id}>{item.content_type?.startsWith("video/") ? <video src={API_BASE + item.url} controls preload="none" playsInline aria-label={item.original_name} /> : <img src={API_BASE + item.url} alt={item.alt_ar || item.original_name} loading="lazy" />}<div><strong>{item.original_name}</strong><small>{formatBytes(item.size_bytes)} · {item.content_type}</small><div><button onClick={() => copyValue(API_BASE + item.url)}><Copy size={13} /> نسخ الرابط</button>{!isPublisher && <button className="is-danger" onClick={() => deleteMedia(item)}><Trash2 size={13} /> حذف</button>}</div></div></article>)}</div>}
           </section>
         </div>
       )}
@@ -646,22 +717,25 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
 
       {!loading && tab === "users" && isSuperAdmin && (
         <div className="cms-content-grid">
-          <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">دعوة أعضاء التحرير</span><h2>إنشاء حساب فريق</h2></div></div>
+          <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">حسابات الفريق</span><h2>إضافة حساب ناشر</h2></div><UserPlus size={21}/></div>
+            <PublisherForm reload={loadUsers}/>
+            <details className="cms-email-invite"><summary>خيارات متقدمة · إنشاء حساب بالبريد</summary>
             <form className="cms-form" onSubmit={saveTeamUser}>
               <label>الاسم<input value={teamForm.displayName} onChange={(e) => setTeamForm({ ...teamForm, displayName: e.target.value })} required maxLength={120} /></label>
               <label>البريد الإلكتروني<input type="email" dir="ltr" value={teamForm.email} onChange={(e) => setTeamForm({ ...teamForm, email: e.target.value })} required /></label>
-              <label>الصلاحية الأولى<select value={teamForm.roleCode} onChange={(e) => setTeamForm({ ...teamForm, roleCode: e.target.value })}>{teamRoles.filter((role) => role.code !== "super_admin").map((role) => <option key={role.code} value={role.code}>{ROLE_LABELS[role.code] || role.name || role.code}</option>)}</select></label>
+              <label>الصلاحية الأولى<select value={teamForm.roleCode} onChange={(e) => setTeamForm({ ...teamForm, roleCode: e.target.value })}>{teamRoles.filter((role) => !["publisher","super_admin"].includes(role.code)).map((role) => <option key={role.code} value={role.code}>{ROLE_LABELS[role.code] || role.name || role.code}</option>)}</select></label>
               <p className="cms-hint">سيُنشأ الحساب بكلمة مرور مؤقتة عشوائية. انسخها بعد الإنشاء وسلمها للموظف عبر قناة آمنة؛ سيُطلب منه تغييرها عند أول دخول.</p>
               <button className="cms-primary-button" disabled={busy}><Plus size={16} /> إنشاء الحساب</button>
             </form>
             {newCredential && <div className="cms-credential"><strong>كلمة المرور المؤقتة — تظهر هنا بعد الإنشاء فقط</strong><p>{newCredential.displayName} · {newCredential.email}</p><code dir="ltr">••••••••••••</code><button onClick={() => copyValue(newCredential.password)}><Copy size={14} /> نسخ كلمة المرور</button></div>}
+            </details>
           </section>
           <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">إدارة الصلاحيات</span><h2>حسابات الفريق ({teamUsers.length})</h2></div></div>
             <div className="cms-user-list">{teamUsers.map((member) => {
               const assigned = String(member.role_codes || "").split(",").filter(Boolean);
               return <article className="cms-user-card" key={member.id}>
-                <div className="cms-user-card-top"><div><strong>{member.display_name}</strong><span dir="ltr">{member.email}</span></div><span className={member.status === "active" ? "cms-user-state is-active" : "cms-user-state"}>{member.status === "active" ? "نشط" : "موقوف"}</span></div>
-                <div className="cms-role-checks">{teamRoles.map((role) => <label key={role.code}><input type="checkbox" checked={assigned.includes(role.code)} disabled={busy || member.id === user.id} onChange={(e) => updateUserRole(member, role.code, e.target.checked)} />{ROLE_LABELS[role.code] || role.name || role.code}</label>)}</div>
+                <div className="cms-user-card-top"><div><strong>{member.display_name}</strong><span dir="ltr">{member.number || member.email}</span></div><span className={member.status === "active" ? "cms-user-state is-active" : "cms-user-state"}>{member.status === "active" ? "نشط" : "موقوف"}</span></div>
+                {member.number ? <p className="cms-hint">ناشر · نشر وتحرير وحذف الأخبار</p> : <div className="cms-role-checks">{teamRoles.filter(role => role.code !== "publisher").map((role) => <label key={role.code}><input type="checkbox" checked={assigned.includes(role.code)} disabled={busy || member.id === user.id} onChange={(e) => updateUserRole(member, role.code, e.target.checked)} />{ROLE_LABELS[role.code] || role.name || role.code}</label>)}</div>}
                 {member.id !== user.id && <button className="cms-ghost-button" onClick={() => updateUserStatus(member, member.status === "active" ? "suspended" : "active")} disabled={busy}>{member.status === "active" ? "إيقاف الحساب" : "إعادة تفعيل الحساب"}</button>}
               </article>;
             })}</div>

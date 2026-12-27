@@ -28,7 +28,7 @@ function errorMessage(error, minimum = 12) {
   const messages = {
     authentication_unavailable: "تعذر الاتصال بخدمة الدخول. حاول بعد قليل دون تغيير رمز الاستعادة.",
     "Failed to fetch": "تعذّر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.",
-    invalid_credentials: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    invalid_credentials: "رقم الحساب أو البريد الإلكتروني أو كلمة المرور غير صحيحة.",
     too_many_attempts: "تم تجاوز عدد محاولات الدخول. حاول بعد 15 دقيقة.",
     invalid_activation_code: "رمز التفعيل غير صحيح.",
     activation_unavailable: "تفعيل الحساب غير متاح حاليًا. تحقق من إعدادات الخادم.",
@@ -58,7 +58,7 @@ export default function AdminPage({ theme, onThemeChange }) {
   const [mode, setMode] = useState("loading");
   const [setupPending, setSetupPending] = useState(false);
   const [user, setUser] = useState(null);
-  const minimum = mode === "activate" || user?.roles?.includes("super_admin") ? ADMIN_PASSWORD_MIN : 12;
+  const minimum = mode === "activate" || user?.roles?.some(role => ["super_admin", "publisher"].includes(role)) ? ADMIN_PASSWORD_MIN : 12;
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -193,8 +193,8 @@ export default function AdminPage({ theme, onThemeChange }) {
                 <button type="button" className="admin-secondary" disabled={busy} onClick={() => switchForm("activate")}>تفعيل حساب المدير</button>
               </div>}
               <form onSubmit={handleLogin}>
-                <label htmlFor="admin-email">البريد الإلكتروني</label><input id="admin-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
-                <label htmlFor="admin-password">كلمة المرور</label><input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+                <label htmlFor="admin-email">رقم الحساب أو البريد الإلكتروني</label><input id="admin-email" type="text" dir="ltr" autoCapitalize="none" spellCheck={false} autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                <PrivateField id="admin-password" label="كلمة المرور" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
                 <button className="admin-submit" disabled={busy}>{busy ? "جارٍ تسجيل الدخول…" : "دخول إلى لوحة الإدارة"}</button>
               </form>
               <div className="admin-security-note"><LockKeyhole size={16} /> جلسات محمية عبر Cloudflare.</div>

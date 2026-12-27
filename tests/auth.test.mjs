@@ -7,12 +7,12 @@ import worker from "../api/worker.js";
 const db = new DatabaseSync(":memory:");
 db.exec(`
   CREATE TABLE users(id TEXT PRIMARY KEY, email TEXT, display_name TEXT, status TEXT, auth_provider_id TEXT, updated_at TEXT);
-  CREATE TABLE roles(id TEXT, code TEXT);
+  CREATE TABLE roles(id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT);
   CREATE TABLE user_roles(user_id TEXT, role_id TEXT);
   CREATE TABLE audit_logs(actor_user_id TEXT, action TEXT, entity_type TEXT, entity_id TEXT, details_json TEXT);
   INSERT INTO users VALUES('local','test@example.invalid','Test','active',NULL,NULL);
-  INSERT INTO roles VALUES('r','super_admin');
-  INSERT INTO user_roles VALUES('local','r');
+  INSERT INTO roles VALUES(1,'super_admin','Admin');
+  INSERT INTO user_roles VALUES('local',1);
 `);
 db.exec(readFileSync(new URL("../migrations/0002_cloudflare_auth.sql", import.meta.url), "utf8"));
 const DB = {
@@ -68,6 +68,40 @@ try {
   db.exec("UPDATE roles SET code='super_admin'");
   assert.equal((await change(password)).status, 200);
   assert.equal((await call("login", { email, password })).status, 200);
+  db.exec(readFileSync(new URL("../migrations/0008_publishers.sql", import.meta.url), "utf8"));
+  const admin = (path, cookie, body, method = body ? "POST" : "GET") =>
+    worker.fetch(new Request("https://api.tawfiq-media.net/api/admin/" + path, {
+      method, headers: { Origin: "https://tawfiq-media.net", "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify(body)
+    }), env);
+  const owner = (await call("login", { email, password })).headers.get("set-cookie").split(";")[0];
+  const publisher = { number: "٠٠١٢ ٣٤٥٦", password: secret().slice(0, 10), roleCode: "super_admin" };
+  const create = (data) => admin("team/users", owner, data);
+  assert.equal((await create({ ...publisher, number: "12ab" })).status, 400);
+  assert.equal((await create({ ...publisher, password: secret().slice(0, 9) })).status, 400);
+  const created = await create(publisher);
+  assert.equal(created.status, 201);
+  const { user } = await created.json();
+  assert.equal(user.number, "00123456");
+  assert.deepEqual(user.roles, ["publisher"]);
+  assert.equal((await create({ ...publisher, number: "+222 00 12 34 56" })).status, 409);
+  assert.equal((await call("login", { number: user.number, password: secret() })).status, 401);
+  const numeric = await call("login", { email: user.number, password: publisher.password });
+  assert.equal(numeric.status, 200);
+  assert.deepEqual((await numeric.json()).user.roles, ["publisher"]);
+  const staff = numeric.headers.get("set-cookie").split(";")[0];
+  for (const path of ["team", "ads", "editorial/audit", "trash"]) {
+    assert.equal((await admin(path, staff)).status, 403);
+  }
+  assert.equal((await admin("team/users", staff, publisher)).status, 403);
+  const member = "team/users/" + user.id;
+  assert.equal((await admin(member + "/roles", owner, {roleCode:"admin",enabled:true})).status, 403);
+  assert.equal((await admin(member, owner, {status:"suspended"}, "PATCH")).status, 200);
+  assert.equal((await call("login", publisher)).status, 401);
+  assert.equal((await admin(member, owner, {status:"active"}, "PATCH")).status, 200);
+  assert.equal((await call("me", undefined, staff)).status, 401);
+  assert.equal((await call("login", publisher)).status, 200);
+  console.log("PASS: numeric publisher login, fixed permissions, normalized duplicates and session revocation");
   env.AUTH_PASSWORD_PEPPER_V1 = secret();
   assert.equal((await call("login", { email, password })).status, 401);
   console.log("PASS: activation, secure session, logout, login and password change under the Workers limit");
