@@ -29,7 +29,7 @@ function errorMessage(error) {
     too_many_attempts: "تم تجاوز عدد محاولات الدخول. حاول بعد 15 دقيقة.",
     invalid_activation_code: "رمز التفعيل غير صحيح.",
     activation_unavailable: "تفعيل الحساب غير متاح حاليًا. تحقق من إعدادات الخادم.",
-    admin_activation_not_available: "تعذر إكمال ربط الدخول. راجع حالة حساب المدير دون إنشاء حساب جديد.",
+    admin_activation_not_available: "تعذّر تفعيل الحساب. إذا سبق لك تعيين كلمة المرور، سجّل الدخول بالبريد وكلمة المرور.",
     password_too_weak: "يجب أن تتكون كلمة المرور من 12 حرفًا على الأقل.",
     current_password_incorrect: "كلمة المرور الحالية غير صحيحة.",
     unauthorized: "انتهت الجلسة. سجّل الدخول مجددًا.",
@@ -40,6 +40,7 @@ function errorMessage(error) {
 
 export default function AdminPage({ theme, onThemeChange }) {
   const [mode, setMode] = useState("loading");
+  const [setupPending, setSetupPending] = useState(false);
   const [user, setUser] = useState(null);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [email, setEmail] = useState("");
@@ -71,7 +72,10 @@ export default function AdminPage({ theme, onThemeChange }) {
       }
       try {
         const status = await apiRequest("/api/admin/status");
-        if (active) setMode(status.passwordSetupRequired ? "activate" : "login");
+        if (!active) return;
+        const pending = status.passwordSetupRequired === true;
+        setSetupPending(pending);
+        setMode(pending && window.location.hash === "#activate" ? "activate" : "login");
       } catch (statusError) {
         if (active) { setError(errorMessage(statusError)); setMode("login"); }
       }
@@ -79,6 +83,14 @@ export default function AdminPage({ theme, onThemeChange }) {
     load();
     return () => { active = false; };
   }, []);
+
+  function switchForm(next) {
+    if (busy || (next === "activate" && !setupPending)) return;
+    setPassword(""); setSetupSecret(""); setNewPassword(""); setConfirmPassword("");
+    setError(""); setNotice("");
+    setMode(next);
+    window.history.replaceState(window.history.state, "", next === "activate" ? "#activate" : window.location.pathname);
+  }
 
   async function handleLogin(event) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
@@ -98,9 +110,18 @@ export default function AdminPage({ theme, onThemeChange }) {
     try {
       const result = await apiRequest("/api/auth/activate", { method: "POST", body: JSON.stringify({ setupSecret, newPassword }) });
       setUser(result.user); setMustChangePassword(false);
+      setSetupPending(false);
+      window.history.replaceState(window.history.state, "", window.location.pathname);
       setSetupSecret(""); setNewPassword(""); setConfirmPassword(""); setMode("dashboard");
       setNotice("تم تفعيل حساب المدير وتأمينه بكلمة المرور الجديدة.");
-    } catch (activationError) { setError(errorMessage(activationError)); }
+    } catch (activationError) {
+      if (activationError.status === 409) {
+        setSetupSecret(""); setNewPassword(""); setConfirmPassword("");
+        setMode("login"); setSetupPending(false);
+        window.history.replaceState(window.history.state, "", window.location.pathname);
+      }
+      setError(errorMessage(activationError));
+    }
     finally { setBusy(false); }
   }
 
@@ -134,19 +155,28 @@ export default function AdminPage({ theme, onThemeChange }) {
             <div className="admin-brand"><span className="admin-logo" role="img" aria-label="التوفيق ميديا" /><div><strong>التوفيق ميديا</strong><span>TAWFIQ MEDIA · ADMIN</span></div></div>
             {mode === "loading" && <div className="admin-loading"><span className="admin-spinner" /><p>جارٍ التحقق من جلسة الدخول…</p></div>}
             {mode === "activate" && <div className="admin-form-wrap">
-              <span className="admin-eyebrow">استعادة الوصول · حساب المدير</span><h1>إكمال ربط بيانات الدخول</h1>
-              <p className="admin-description">حساب المدير وصلاحياته موجودة. بعد تحديث نظام تسجيل الدخول، لم تنتقل كلمة مرور المزوّد السابق. أدخل رمز الاستعادة المخصص للخادم واختر كلمة مرور للنظام الحالي؛ لن يتم إنشاء حساب جديد.</p>
+              <span className="admin-eyebrow">الدخول الأول</span><h1>تفعيل حساب المدير</h1>
+              <p className="admin-description">أدخل رمز الاستعادة مرة واحدة، ثم اختر كلمة مرور جديدة لحسابك الحالي. ستستخدم بريدك وكلمة المرور عند الدخول لاحقًا.</p>
+              <details className="admin-recovery-help">
+                <summary>كيف أحصل على رمز الاستعادة؟</summary>
+                <p>الرمز محفوظ لدى مسؤول الموقع في إعدادات Cloudflare. إذا فُقد، يستطيع المسؤول استبداله من إعدادات الخادم. لا ترسل الرمز أو كلمة المرور في أي محادثة.</p>
+              </details>
               <form onSubmit={handleActivation}>
-                <label htmlFor="setup-secret">رمز الاستعادة</label><input id="setup-secret" autoComplete="off" value={setupSecret} onChange={(e) => setSetupSecret(e.target.value)} required />
-                <label htmlFor="new-password">كلمة المرور الجديدة</label><input id="new-password" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-                <label htmlFor="confirm-password">تأكيد كلمة المرور</label><input id="confirm-password" type="password" autoComplete="new-password" minLength={12} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
+                <label htmlFor="setup-secret">رمز الاستعادة</label><input id="setup-secret" type="password" autoComplete="one-time-code" spellCheck={false} value={setupSecret} onChange={(e) => setSetupSecret(e.target.value)} required />
+                <label htmlFor="new-password">كلمة المرور الجديدة</label><input id="new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+                <label htmlFor="confirm-password">تأكيد كلمة المرور</label><input id="confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
                 <p className="admin-hint">استخدم 12 حرفًا على الأقل، ولا تشارك كلمة المرور مع أي شخص.</p>
-                <button className="admin-submit" disabled={busy}>{busy ? "جارٍ ربط الدخول…" : "إكمال ربط الدخول"}</button>
+                <button className="admin-submit" disabled={busy}>{busy ? "جارٍ التفعيل…" : "تفعيل الحساب والدخول"}</button>
               </form>
+              <button type="button" className="admin-secondary" disabled={busy} onClick={() => switchForm("login")}>العودة لتسجيل الدخول</button>
             </div>}
             {mode === "login" && <div className="admin-form-wrap">
               <span className="admin-eyebrow">مساحة فريق التحرير</span><h1>تسجيل الدخول</h1>
               <p className="admin-description">أدخل بيانات حسابك للوصول إلى مركز التحرير والنشر.</p>
+              {setupPending && <div className="admin-setup-notice">
+                <p>للدخول الأول بحساب المدير، عيّن كلمة المرور باستخدام رمز الاستعادة.</p>
+                <button type="button" className="admin-secondary" disabled={busy} onClick={() => switchForm("activate")}>تفعيل حساب المدير</button>
+              </div>}
               <form onSubmit={handleLogin}>
                 <label htmlFor="admin-email">البريد الإلكتروني</label><input id="admin-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
                 <label htmlFor="admin-password">كلمة المرور</label><input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
@@ -169,8 +199,8 @@ export default function AdminPage({ theme, onThemeChange }) {
                 {mustChangePassword && <p className="admin-hint">يجب تعيين كلمة مرور جديدة قبل الدخول إلى مركز التحرير.</p>}
                 <form onSubmit={handlePasswordChange}>
                   <label htmlFor="current-password">كلمة المرور الحالية</label><input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
-                  <label htmlFor="change-new-password">كلمة المرور الجديدة</label><input id="change-new-password" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-                  <label htmlFor="change-confirm-password">تأكيد كلمة المرور</label><input id="change-confirm-password" type="password" autoComplete="new-password" minLength={12} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
+                  <label htmlFor="change-new-password">كلمة المرور الجديدة</label><input id="change-new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+                  <label htmlFor="change-confirm-password">تأكيد كلمة المرور</label><input id="change-confirm-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
                   <button className="admin-submit" disabled={busy}>{busy ? "جارٍ التحديث…" : "حفظ كلمة المرور"}</button>
                 </form>
                 {!mustChangePassword && <button className="admin-secondary" onClick={() => setShowPasswordForm(false)}>إلغاء</button>}

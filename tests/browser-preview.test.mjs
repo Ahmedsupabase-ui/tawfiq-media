@@ -46,7 +46,7 @@ const env={DB:{prepare(sql){let stmt=db.prepare(sql);return{bind(...values){retu
 const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2','.txt':'text/plain','.xml':'application/xml','.webmanifest':'application/manifest+json'};
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 let errors=[];
-async function context({width=1440,height=1000,theme='light',lang='ar',empty=false}={}){
+async function context({width=1440,height=1000,theme='light',lang='ar',empty=false,pending=false}={}){
  const c=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,colorScheme:theme,reducedMotion:'reduce'});
  await c.addInitScript(({theme,lang,demo})=>{localStorage.setItem('tawfiq-theme',theme);localStorage.setItem('tawfiq-lang',lang);if(demo){addEventListener('DOMContentLoaded',()=>{const style=document.createElement('style');style.textContent='body::before{content:"معاينة محلية • بيانات اختبار فقط / LOCAL DEMO";display:block;position:relative;z-index:100;text-align:center;color:white;background:#2629B8;padding:6px 8px;font:700 12px Arial;direction:rtl}';document.head.append(style);});}}, {theme,lang,demo:!empty});
  await c.route('http://localhost:5173/**',async route=>{
@@ -69,7 +69,7 @@ async function context({width=1440,height=1000,theme='light',lang='ar',empty=fal
     else {const result=await worker.fetch(new Request(url.toString()),env);status=result.status;body=await result.json();}
   }else if(url.pathname==='/api/public/videos')body={videos:[]};
   else if(url.pathname==='/api/auth/me'){status=401;body={error:'unauthorized'}}
-  else if(url.pathname==='/api/admin/status')body={passwordSetupRequired:false};
+  else if(url.pathname==='/api/admin/status')body={passwordSetupRequired:pending};
   await route.fulfill({status,contentType:'application/json',body:JSON.stringify(body),headers:{'access-control-allow-origin':'http://localhost:5173','access-control-allow-credentials':'true','access-control-allow-headers':'Content-Type','access-control-allow-methods':'GET,POST,OPTIONS'}});
  });
  const p=await c.newPage();
@@ -157,6 +157,25 @@ for(const width of (process.env.FULL_LAYOUT ? [320,360,375,390,412,430,768,1024,
 }
 const {c:adminContext,p:admin}=await context({width:390,height:844,empty:true});
 await ready(admin,'/admin');await admin.waitForSelector('.admin-auth-card');await admin.screenshot({path:out+'/admin-login-mobile.png'});console.log('PASS: admin login loads separately');await adminContext.close();
+for(const theme of ['light','dark']){
+ const {c,p}=await context({width:320,height:780,theme,empty:true,pending:true})
+ await ready(p,'/admin')
+ await p.locator('#admin-email').waitFor()
+ await p.getByRole('button',{name:'تفعيل حساب المدير'}).click()
+ await p.locator('#setup-secret').waitFor()
+ assert.equal(await p.locator('#setup-secret').getAttribute('type'),'password')
+ await p.locator('.admin-recovery-help summary').click()
+ assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+ await p.locator('#setup-secret').fill('local-preview-only')
+ await p.getByRole('button',{name:'العودة لتسجيل الدخول'}).click()
+ await p.locator('#admin-password').waitFor()
+ await p.getByRole('button',{name:'تفعيل حساب المدير'}).click()
+ assert.equal(await p.locator('#setup-secret').inputValue(),'')
+ await p.reload()
+ await p.locator('#setup-secret').waitFor()
+ await c.close()
+}
+console.log('PASS: pending activation leaves login available, masks and clears the code, and supports a direct link')
 fs.writeFileSync(out+'/layout-results.json' ,JSON.stringify({layouts,routeChecks,errors},null,2));
 console.log('LAYOUT',layouts.length,'overflow',layouts.filter(x=>x.overflow).length,'ROUTES',routeChecks.length,'overflow',routeChecks.filter(x=>x.overflow).length,'pageerrors',errors);assert.equal(layouts.filter(x=>x.overflow).length,0);assert.equal(routeChecks.filter(x=>x.overflow).length,0);assert.deepEqual(errors,[]);
 await browser.close();

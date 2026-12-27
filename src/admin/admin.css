@@ -283,3 +283,17 @@
 .analytics-top-pages strong { flex:1; overflow-wrap:anywhere; }
 @media(max-width:980px){.ads-layout,.analytics-grid{grid-template-columns:1fr}}
 @media(max-width:680px){.cms-panel{padding:12px}.cms-article-actions{flex:1 1 auto}.cms-brand .admin-logo{width:112px}.cms-stat{padding:12px}.cms-stat>span{width:24px}.cms-tabs{overflow-x:auto;flex-wrap:nowrap}.cms-tabs button{flex:none}.cms-user{max-width:100%}.admin-page{padding:12px}.cms-content-grid{gap:12px}}
+
+.admin-setup-notice, .admin-recovery-help {
+  margin-block: 12px;
+  padding: 12px 14px;
+  color: var(--text);
+  background: var(--subtle);
+  font-size: .9rem;
+  line-height: 1.75;
+  border-inline-start: 3px solid var(--accent);
+}
+.admin-setup-notice .admin-secondary { margin-top: 8px; background: var(--surface); }
+.admin-recovery-help { padding-block: 0; }
+.admin-recovery-help summary { cursor: pointer; color: var(--accent); min-height: 44px; padding-block: 10px; font-weight: 700; }
+.admin-recovery-help p { padding-bottom: 12px; }
