@@ -16,6 +16,7 @@ CREATE TABLE categories(id TEXT,slug TEXT,name_ar TEXT,name_fr TEXT);
 CREATE TABLE article_translations(article_id TEXT,language TEXT,title TEXT,excerpt TEXT,body TEXT,seo_title TEXT,seo_description TEXT);
 CREATE TABLE authors(id TEXT,display_name TEXT);
 CREATE TABLE media(id TEXT,alt_ar TEXT,alt_fr TEXT);
+CREATE TABLE article_photos(article_id TEXT,media_id TEXT,position INTEGER);
 CREATE TABLE videos(id TEXT,article_id TEXT,provider TEXT,external_url TEXT,external_id TEXT,title TEXT,created_at TEXT,sort_order INT);
 CREATE TABLE page_views(page_path TEXT,view_date TEXT,language TEXT,views INT);
 INSERT INTO authors VALUES ('author','فريق الاختبار');
@@ -89,7 +90,9 @@ const restored=await p.evaluate(()=>scrollY);
 assert.ok(Math.abs(restored-y)<5,`scroll mismatch ${y} -> ${restored}`);console.log('PASS: back 24 cards, article 21, scroll',y,restored,href);
 await p.goForward();await p.waitForSelector('.article-detail h1');
 await p.getByRole('button',{name:'حفظ',exact:true}).click();assert.ok(await p.getByRole('button',{name:'محفوظ',exact:true}).getAttribute('aria-pressed')==='true');
-await p.getByRole('button',{name:'تكبير الخط'}).click();assert.equal(await p.locator('.article-body').evaluate(el=>getComputedStyle(el).fontSize),'20px');await p.goto('http://localhost:5173/saved');await p.waitForSelector('.article-card');assert.equal(await p.locator('.article-card').count(),1);console.log('PASS: save and saved list, font size');
+assert.equal(await p.getByRole('button',{name:/تكبير الخط|تصغير الخط/}).count(),0);
+assert.ok(await p.locator('.article-body').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=17));
+await p.goto('http://localhost:5173/saved');await p.waitForSelector('.article-card');assert.equal(await p.locator('.article-card').count(),1);console.log('PASS: save and saved list, font size');
 await p.goto('http://localhost:5173/search?q='+encodeURIComponent('اقتصادية'));await p.waitForFunction(()=>!document.querySelector('.feed-status'));assert.ok(await p.locator('.article-card').count()>0);
 
 await p.locator('.search-query input').fill('غير موجود إطلاقا');await p.waitForURL(/q=/);await p.waitForFunction(()=>document.body.innerText.includes('لا توجد نتائج مطابقة'));console.log('PASS: search debounce and no results');

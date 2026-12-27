@@ -506,7 +506,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
       {mustChangePassword && <div className="cms-alert cms-alert--warning"><AlertCircle size={18} /><span>يجب تغيير كلمة المرور قبل مواصلة استخدام لوحة الإدارة.</span><button onClick={onChangePassword}>تغيير كلمة المرور</button></div>}
 
       {isAdmin && <div hidden={tab !== "overview"}>
-        <QuickPost categories={categories} busy={busy} setBusy={setBusy} request={apiRequest}
+        <QuickPost categories={categories} busy={busy} setBusy={setBusy}
           onPublished={() => { setArticleQuery(""); setArticleStatus(""); setArticleOffset(0);
             Promise.allSettled([loadArticles(0,"",""), loadMedia(), loadVideos(), ...(isSuperAdmin ? [loadAudit()] : [])]);
           }} />

@@ -8,6 +8,7 @@ CREATE TABLE categories(id TEXT,slug TEXT,name_ar TEXT,name_fr TEXT);
 CREATE TABLE article_translations(article_id TEXT,language TEXT,title TEXT,excerpt TEXT,body TEXT,seo_title TEXT,seo_description TEXT);
 CREATE TABLE authors(id TEXT,display_name TEXT);
 CREATE TABLE media(id TEXT,alt_ar TEXT,alt_fr TEXT);
+CREATE TABLE article_photos(article_id TEXT,media_id TEXT,position INTEGER);
 CREATE TABLE videos(id TEXT,article_id TEXT,provider TEXT,external_url TEXT,external_id TEXT,title TEXT,created_at TEXT,sort_order INT);
 CREATE TABLE page_views(page_path TEXT,view_date TEXT,language TEXT,views INT);
 INSERT INTO categories VALUES ('cat','national','أخبار وطنية','National');

@@ -1,3 +1,5 @@
+import PhotoAlbum from "./components/PhotoAlbum";
+import { editorialText } from "../shared/quick-post.js";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -18,8 +20,6 @@ import {
   AlertCircle,
   Bookmark,
   Share2,
-  Minus,
-  Plus,
 } from "lucide-react";
 import { BRAND, CATEGORIES, COPY } from "./data/site.js";
 import { Header, Footer } from "./components/Chrome";
@@ -205,7 +205,7 @@ function setCanonicalUrl(value) {
 const collectionCache = new Map();
 function cacheCollection(key, value) {
   collectionCache.delete(key);
-  collectionCache.set(key, value);
+  collectionCache.set(key, {...value,fetchedAt:Date.now()});
   if (collectionCache.size > 20) collectionCache.delete(collectionCache.keys().next().value);
 }
 function ArticleCollection({ lang, category, onOpen, icon: Icon = Newspaper }) {
@@ -225,7 +225,7 @@ function ArticleCollection({ lang, category, onOpen, icon: Icon = Newspaper }) {
     let active = true;
     const key = requestKey;
     const saved = collectionCache.get(key);
-    if (saved && attempt === 0) {
+    if (saved && attempt === 0 && Date.now()-saved.fetchedAt<30000) {
       setArticles(saved.articles);
       setHasMore(saved.hasMore);
       setStatus("ready");
@@ -569,9 +569,9 @@ function HomePage({ lang, copy, setPage }) {
     .slice(0, 5);
   const used = new Set([lead?.id, ...recent.map((a) => a.id)]);
   const section = (c) => {
-    const rows = (extra[c.slug] || articles)
-      .filter((a) => a.category_slug === c.slug && !used.has(a.id))
-      .slice(0, c.slug === "programs" ? 8 : 3);
+    const matches = (extra[c.slug] || articles).filter(a=>a.category_slug===c.slug);
+    const fresh = matches.filter(a=>!used.has(a.id));
+    const rows = (fresh.length ? fresh : matches).slice(0, c.slug === "programs" ? 8 : 3);
     if (!rows.length) return null;
     const programs = c.slug === "programs";
     return (
@@ -932,7 +932,6 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
   const [status, setStatus] = useState("loading");
   const [attempt, setAttempt] = useState(0);
   const [copied, setCopied] = useState("");
-  const [size, setSize] = useState(18);
   const progress = useRef(null);
   const [saved, setSaved] = useState(() => {
     try {
@@ -955,7 +954,7 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
     window.addEventListener("scroll", update, { passive: true });
     update();
     return () => window.removeEventListener("scroll", update);
-  }, [article, size]);
+  }, [article]);
   function toggleSaved() {
     try {
       const entries = JSON.parse(localStorage.getItem("tawfiq-saved") || "[]");
@@ -1074,8 +1073,13 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
     );
   const category = lang === "fr" ? article.category_fr : article.category_ar;
   const quick = article.slug === "post-" + article.id;
-  const body = String(article.body || "");
-  const quickVideo = quick && article.videos?.find(video => video.is_local);
+  const original = String(article.body || "");
+  const lines = original.split("\n");
+  const first = lines.length>1 && /^#(?:وصلنا|تابعونا|متابعة|صور|فيديو)$/.test(lines[0]?.trim()) ? 1 : 0;
+  const headline = editorialText(lines[first] || "").replace(/\s+/g," ");
+  const body = quick && headline.startsWith(article.title) ? [headline,...lines.slice(first+1)].join("\n") : original;
+  const gallery=article.gallery || [];
+  const quickVideo = quick ? article.videos?.find(video => video.is_local) : null;
   const bodyParagraphs = (quick && body.startsWith(article.title) ? body.slice(article.title.length).trimStart() : body)
     .split(/\n{2,}/)
     .map((part) => part.trim())
@@ -1112,25 +1116,14 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
           )}
         </nav>
         <div className="article-detail-meta">
-          {category && <span className="article-category">{category}</span>}
+          {category && article.category_slug && <PageLink className="article-category" page={"category:"+article.category_slug} onNavigate={setPage}>{category}</PageLink>}
           {article.is_breaking ? (
             <span className="breaking-label">{lang === "ar" ? "عاجل" : "Urgent"}</span>
           ) : null}
           <span>
-            <Clock size={14} /> {formatDate(article.published_at, lang)} {article.published_at?.slice(11, 16)}
+            <Clock size={14} /> {formatDate(article.published_at, lang)} · <bdi dir="ltr">{article.published_at?.slice(11, 16)}</bdi>
           </span>
           {article.author_name && <span>{article.author_name}</span>}
-          <span>
-            {Math.max(
-              1,
-              Math.ceil(
-                String(article.body || "")
-                  .trim()
-                  .split(/\s+/).length / 200,
-              ),
-            )}{" "}
-            {lang === "ar" ? "د قراءة" : "min de lecture"}
-          </span>
         </div>
         <h1 dir="auto" lang={article.content_language || lang}>
           {article.title}
@@ -1140,6 +1133,39 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
             {article.excerpt}
           </p>
         )}
+        {quickVideo && <VideoFrame video={{...quickVideo, cover_image_url:article.cover_image_url}} lang={lang} />}
+        {gallery.length>0 && <PhotoAlbum key={article.id} photos={gallery} title={article.title} lang={lang}/>}
+        {article.cover_image_url && !gallery.length && !quickVideo && (
+          <figure>
+            <button
+              className="cover-button"
+              type="button"
+              aria-label={lang === "ar" ? "عرض الصورة بملء الشاشة" : "Afficher en plein écran"}
+              onClick={(event) => {
+                const image = event.currentTarget.querySelector("img");
+                if (!image?.requestFullscreen) {
+                  window.open(article.cover_image_url, "_blank", "noopener");
+                  return;
+                }
+                image
+                  .requestFullscreen()
+                  .catch(() => window.open(article.cover_image_url, "_blank", "noopener"));
+              }}
+            >
+              <img
+                className="article-cover"
+                fetchPriority="high"
+                src={article.cover_image_url}
+                alt={article.cover_alt || article.title}
+                loading="eager"
+                decoding="async"
+                width="800"
+                height="450"
+              />
+            </button>
+            {article.cover_alt && <figcaption>{article.cover_alt}</figcaption>}
+          </figure>
+        )}
         <div className="article-share-actions">
           <a
             aria-label={lang === "ar" ? "مشاركة الخبر على فيسبوك" : "Partager sur Facebook"}
@@ -1147,7 +1173,7 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
             target="_blank"
             rel="noreferrer"
           >
-            <Facebook size={19} />
+            <Facebook size={18} />
           </a>
           <a
             aria-label={lang === "ar" ? "مشاركة الخبر عبر واتساب" : "Partager sur WhatsApp"}
@@ -1182,23 +1208,7 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
             aria-pressed={saved}
             onClick={toggleSaved}
           >
-            <Bookmark size={19} fill={saved ? "currentColor" : "none"} />
-          </button>
-          <button
-            type="button"
-            aria-label={lang === "ar" ? "تصغير الخط" : "Réduire le texte"}
-            onClick={() => setSize((n) => Math.max(16, n - 2))}
-            disabled={size <= 16}
-          >
-            <Minus size={16} /> A
-          </button>
-          <button
-            type="button"
-            aria-label={lang === "ar" ? "تكبير الخط" : "Agrandir le texte"}
-            onClick={() => setSize((n) => Math.min(26, n + 2))}
-            disabled={size >= 26}
-          >
-            <Plus size={16} /> A
+            <Bookmark size={18} fill={saved ? "currentColor" : "none"} />{lang==="ar"?(saved?"محفوظ":"حفظ"):(saved?"Enregistré":"Enregistrer")}
           </button>
           {copied && (
             <span role="status">
@@ -1212,38 +1222,6 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
             </span>
           )}
         </div>
-        {quickVideo && <VideoFrame video={{...quickVideo, cover_image_url:article.cover_image_url}} lang={lang} />}
-        {article.cover_image_url && !quickVideo && (
-          <figure>
-            <button
-              className="cover-button"
-              type="button"
-              aria-label={lang === "ar" ? "عرض الصورة بملء الشاشة" : "Afficher en plein écran"}
-              onClick={(event) => {
-                const image = event.currentTarget.querySelector("img");
-                if (!image?.requestFullscreen) {
-                  window.open(article.cover_image_url, "_blank", "noopener");
-                  return;
-                }
-                image
-                  .requestFullscreen()
-                  .catch(() => window.open(article.cover_image_url, "_blank", "noopener"));
-              }}
-            >
-              <img
-                className="article-cover"
-                fetchPriority="high"
-                src={article.cover_image_url}
-                alt={article.cover_alt || article.title}
-                loading="eager"
-                decoding="async"
-                width="800"
-                height="450"
-              />
-            </button>
-            {article.cover_alt && <figcaption>{article.cover_alt}</figcaption>}
-          </figure>
-        )}
         {article.updated_at && article.updated_at !== article.published_at && (
           <p className="article-detail-meta">
             {lang === "ar" ? "آخر تحديث:" : "Mis à jour :"} {formatDate(article.updated_at, lang)}{" "}
@@ -1259,7 +1237,6 @@ function ArticlePage({ lang, slug, setPage, onBack }) {
         )}
         <div
           className="article-body"
-          style={{ "--reading-size": size + "px" }}
           lang={article.content_language || lang}
           dir={(article.content_language || lang) === "ar" ? "rtl" : "ltr"}
         >

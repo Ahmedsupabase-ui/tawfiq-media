@@ -351,3 +351,34 @@
   .cms-user button { grid-column:2; grid-row:1 / 3; padding:0; }
   .cms-brand .admin-logo { height:40px; }
 }
+.quick-heading select {
+  max-width:64%; padding: 4px 9px; min-height:44px; font:inherit; font-size:.9rem;
+  border:1px solid var(--line); background:var(--surface); color:var(--accent); border-radius:4px;
+}
+.album-nav, .post-progress>div { display:flex; align-items:center; gap:8px; flex-wrap:wrap; color:var(--text); font-size:.9rem; }
+.album-nav strong { margin-inline-end:auto; }
+.album-nav button,.post-progress button { color:var(--accent); background:none; border:0; min-height:44px; font:inherit; }
+.album-nav button:disabled { opacity:.55; }
+.album-select { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin-bottom:12px; }
+.album-select .quick-preview { margin:0; overflow:hidden; border-radius:4px; }
+.album-select .quick-preview img { aspect-ratio:1; height:100%; max-height:220px; object-fit:cover; }
+.album-select .quick-preview button { top:0; inset-inline-start:0; width:44px; height:44px; color:#fff; background:rgb(5 10 41 / .74); border:0; }
+.album-select .quick-preview .pick-cover, .album-select .quick-preview span { position:absolute; inset:auto auto 0 0; }
+.album-select .quick-preview span { color:white; font-size:.76rem; padding:4px 8px; background:var(--brand-blue); }
+.quick-preview small,.quick-preview .cms-hint { display:block; padding:8px; color:var(--text); }
+.quick-preview .cms-hint { padding-inline-start:56px; min-height:58px; }
+.post-progress { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); color:var(--muted); }
+.post-progress svg { color:var(--accent); animation:post-spin 1s linear infinite; }
+.post-progress bdi { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
+.post-progress progress { display:block; width:100%; height:10px; margin:10px 0; accent-color:var(--brand-blue); }
+.post-progress button { margin-inline-start:10px; text-decoration:underline; }
+@keyframes post-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .post-progress svg { animation:none; } }
+@media(max-width:370px) { .album-select {grid-template-columns:repeat(2,minmax(0,1fr));} }
+
+.post-progress progress::-webkit-progress-bar { background:var(--line);border-radius:3px; }
+.post-progress progress::-webkit-progress-value { background:var(--brand-blue);border-radius:3px; }
+.post-progress progress::-moz-progress-bar { background:var(--brand-blue); }
+.post-progress button { display:block; margin:0; padding:0; }
+.quick-post .quick-preview button:disabled { display:none; }
+.album-select .quick-preview img { min-height:94px; }

@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { Clock3, Play } from "lucide-react";
+import { Clock3, Play, Images } from "lucide-react";
 import { Skeleton } from "./ui";
 
 export type Language = "ar" | "fr";
@@ -19,6 +19,7 @@ export interface Story {
   is_featured?: number;
   views?: number;
   video_count?: number;
+  photo_count?: number;
 }
 export const API_BASE = "https://api.tawfiq-media.net";
 export async function getApi<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -106,7 +107,7 @@ type CardProps = {
   feature?: boolean;
   program?: boolean;
 };
-export function ArticleCard({ article: a, lang, onOpen, compact, lead, feature, program }: CardProps) {
+export function ArticleCard({ article: a, lang, onOpen, compact, lead, feature }: CardProps) {
   const category = lang === "fr" ? a.category_fr : a.category_ar;
   const Title = lead ? "h1" : feature ? "h3" : "strong";
   const language = a.content_language || lang;
@@ -129,8 +130,14 @@ export function ArticleCard({ article: a, lang, onOpen, compact, lead, feature, 
             width="800"
             height="450"
           />
-          {program && Number(a.video_count) > 0 && (
-            <Play className="play-mark" fill="currentColor" aria-hidden />
+          {Number(a.video_count) > 0 && (
+            <Play className="play-mark" fill="currentColor" aria-label={lang === "ar" ? "فيديو" : "Vidéo"} />
+          )}
+          {Number(a.photo_count) > 1 && (
+            <span className="story-count">
+              <Images size={15} />
+              {a.photo_count}
+            </span>
           )}
         </div>
       )}

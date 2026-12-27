@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
@@ -26,6 +27,7 @@ db.exec(`
 db.prepare("INSERT INTO auth_sessions VALUES (?, 'user', datetime('now','+1 hour'))").run(
   createHash("sha256").update(token).digest("base64url"),
 );
+db.exec(readFileSync(new URL("../migrations/0006_post_photos.sql", import.meta.url), "utf8"));
 const objects = new Map();
 const env = {
   MEDIA_BUCKET: {
@@ -62,10 +64,20 @@ const env = {
 const origin = "https://tawfiq-media.net";
 const text = "افتتاح مدرسة جديدة في نواكشوط\n\nنص اختباري محلي.";
 const id = randomUUID();
-function post({ body = text, requestId = randomUUID(), file, source = origin, cookie = token } = {}) {
+function post({
+  photos = [],
+  category,
+  body = text,
+  requestId = randomUUID(),
+  file,
+  source = origin,
+  cookie = token,
+} = {}) {
   const form = new FormData();
   form.set("text", body);
   form.set("requestId", requestId);
+  if (category) form.set("category", category);
+  for (const photo of photos) form.append("photos", photo);
   if (file) form.set("file", file);
   return worker.fetch(
     new Request("https://api.tawfiq-media.net/api/admin/quick-post", {
@@ -113,5 +125,35 @@ db.exec(
 assert.equal((await post({ file: image })).status, 500);
 assert.equal(objects.size, 2);
 assert.equal(db.prepare("SELECT count(*) n FROM articles").get().n, 3);
+db.exec("DROP TRIGGER fail_write");
+assert.equal(describePost("#الخليفة العام للطريقة القادرية في غرب إفريقيا").category, "international");
+assert.equal(describePost("فريق التوفيق ميديا في مهرجان الثقافة").category, "culture");
+assert.equal(describePost("مباراة كرة القدم").category, "sports");
+assert.equal(describePost("#وصلنا\nبيان استنكار").title, "بيان استنكار");
+assert.equal((await post({ category: "unknown" })).status, 400);
+const ids = Array.from({ length: 300 }, () => randomUUID());
+const add = db.prepare(
+  "INSERT INTO pending_photos (id,owner_id,object_key,original_name,content_type,size_bytes) VALUES(?, ?, ?, 'test.webp','image/webp',1000)",
+);
+for (const photo of ids) add.run(photo, "user", photo);
+const foreign = randomUUID();
+add.run(foreign, "other", foreign);
+assert.equal((await post({ photos: [ids[0], foreign] })).status, 409);
+assert.equal((await post({ photos: [...ids, foreign] })).status, 400);
+assert.equal((await post({ photos: [ids[0], ids[0]] })).status, 400);
+const album = randomUUID();
+assert.equal((await post({ requestId: album, photos: ids, category: "national" })).status, 201);
+assert.equal((await post({ requestId: album, photos: ids, category: "national" })).status, 200);
+assert.equal(db.prepare("SELECT category_id FROM articles WHERE id=?").get(album).category_id, "default");
+assert.equal(db.prepare("SELECT cover_media_id FROM articles WHERE id=?").get(album).cover_media_id, ids[0]);
+assert.deepEqual(
+  db
+    .prepare("SELECT media_id FROM article_photos ORDER BY position")
+    .all()
+    .map((r) => r.media_id),
+  ids,
+);
+assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_photos").get().n, 1);
+console.log("PASS: 300 ordered photos, album ownership, limits, section override and Arabic matching");
 db.close();
 console.log("PASS: quick publish permissions, text and media, duplicate retry, rollback and file cleanup");

@@ -97,7 +97,7 @@ await quickForm.locator('img').waitFor();
 assert.equal(await quick.p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
 const submit=quick.p.waitForRequest(r=>r.url().endsWith('/api/admin/quick-post')&&r.method()==='POST');
 await publish.click();
-assert.ok((await submit).postDataBuffer().toString('latin1').includes('preview.jpg'));
+assert.match((await submit).postDataBuffer().toString('latin1'),/preview\.(jpg|webp)/);
 await quickForm.getByRole('link',{name:'عرض الخبر'}).waitFor();
 assert.equal(await body.inputValue(),'');
 assert.equal(await quickForm.locator('img').count(),0);

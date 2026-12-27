@@ -1,4 +1,4 @@
-import { classifyPost, describePost, fileProblem, VIDEO_TYPES, MAX_VIDEO, MAX_TEXT } from "../shared/quick-post.js";
+import { classifyPost, describePost, fileProblem, VIDEO_TYPES, MAX_VIDEO, MAX_TEXT, MAX_PHOTOS, displayPost } from "../shared/quick-post.js";
 const SESSION_COOKIE = "__Host-tm_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 // Hosted Workers reject WebCrypto PBKDF2 above 100,000, even when local workerd accepts it.
@@ -225,6 +225,60 @@ async function postAsset(file, poster = false) {
   return { file, id, video: Boolean(ext), key: "editorial/" + id + "." + (ext || safeFileExtension(file.type)) };
 }
 
+const uploadId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+
+async function collectExpiredPhotos(env) {
+  const rows = await env.DB.prepare(
+    "DELETE FROM pending_photos WHERE id IN (SELECT id FROM pending_photos WHERE created_at < datetime('now','-24 hours') ORDER BY created_at LIMIT 500) RETURNING object_key"
+  ).all();
+  if (rows.results.length) await env.MEDIA_BUCKET.delete(rows.results.map(row => row.object_key));
+}
+
+async function stagePhoto(request, env, origin, ctx) {
+  const fail = (error, status = 400) => json({error}, status, origin);
+  if (!origin || !/^multipart\/form-data\s*;/i.test(request.headers.get("Content-Type") || "")) return fail("origin_not_allowed",403);
+  const staff = await authenticateRoles(request, env, ["super_admin","admin"]);
+  if (staff.error) return fail(staff.error,staff.status);
+  if (staff.session.mustChangePassword) return fail("password_change_required",403);
+  if (Number(request.headers.get("Content-Length")) > 13 * 1024 * 1024) return fail("media_file_too_large",413);
+  const form = await request.formData().catch(() => null);
+  const id = form?.get("id");
+  if (typeof id !== "string" || !uploadId.test(id)) return fail("invalid_attachment");
+  const file = form.get("file");
+  const item = await postAsset(file,true);
+  if (!item) return fail("invalid_attachment");
+  if (form.get("first") === "1") ctx?.waitUntil(collectExpiredPhotos(env));
+  const prior = () => env.DB.prepare("SELECT object_key FROM pending_photos WHERE id=? AND owner_id=?").bind(id,staff.user.id).first();
+  if (await prior()) return json({ok:true,id},200,origin);
+  await env.MEDIA_BUCKET.put(item.key,file.stream(),{httpMetadata:{contentType:file.type}});
+  try {
+    await env.DB.prepare(
+      "INSERT INTO pending_photos (id,owner_id,object_key,original_name,content_type,size_bytes) VALUES (?,?,?,?,?,?)"
+    ).bind(id,staff.user.id,item.key,cleanString(file.name,180)||id,file.type,file.size).run();
+  } catch {
+    const winner = await prior();
+    if (winner?.object_key !== item.key) await env.MEDIA_BUCKET.delete(item.key);
+    if (!winner) return fail("upload_failed",500);
+  }
+  return json({ok:true,id},201,origin);
+}
+
+function attachPhotos(db, ids, articleId, userId) {
+  // json_each keeps the statement count and binding count constant for large albums.
+  // A missing or foreign id produces NULL and aborts the entire publication transaction.
+  const list = JSON.stringify(ids);
+  return [
+    db.prepare("INSERT INTO media(id,object_key,original_name,content_type,size_bytes,uploaded_by) " +
+      "SELECT p.id,p.object_key,p.original_name,p.content_type,p.size_bytes,p.owner_id FROM json_each(?) j " +
+      "LEFT JOIN pending_photos p ON p.id=j.value AND p.owner_id=?").bind(list,userId),
+    db.prepare("INSERT INTO article_photos(article_id,media_id,position) " +
+      "SELECT ?,p.id,j.key FROM json_each(?) j LEFT JOIN pending_photos p ON p.id=j.value AND p.owner_id=?")
+      .bind(articleId,list,userId),
+    db.prepare("DELETE FROM pending_photos WHERE owner_id=? AND id IN (SELECT value FROM json_each(?))")
+      .bind(userId,list)
+  ];
+}
+
 async function quickPublish(request, env, origin) {
   const fail = (error, status = 400) => json({ error }, status, origin);
   if (!origin || !/^multipart\/form-data\s*;/i.test(request.headers.get("Content-Type") || "")) return fail("origin_not_allowed", 403);
@@ -238,36 +292,48 @@ async function quickPublish(request, env, origin) {
   const raw = form?.get("text");
   const text = typeof raw === "string" ? raw.replace(/\r\n?/g, "\n").trim() : "";
   const id = form?.get("requestId");
-  if (!text || text.length > MAX_TEXT || typeof id !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)) return fail("invalid_post");
+  if (!text || text.length > MAX_TEXT || typeof id !== "string" || !uploadId.test(id)) return fail("invalid_post");
   if (form.getAll("file").length > 1 || form.getAll("poster").length > 1) return fail("invalid_attachment");
   const file = form.get("file");
   const poster = form.get("poster");
+  const ids = form.getAll("photos");
+  if (ids.length > MAX_PHOTOS || ids.some(x=>typeof x !== "string" || !uploadId.test(x)) ||
+      new Set(ids).size !== ids.length || (ids.length && (poster || (file && !VIDEO_TYPES.has(file.type))))) return fail("invalid_attachment");
   if (file !== null && fileProblem(file)) return fail(fileProblem(file));
   const asset = file ? await postAsset(file) : null;
   if (file !== null && !asset) return fail("invalid_attachment");
   if (poster !== null && (!asset?.video || poster.type !== "image/jpeg" || poster.size > 1024 * 1024)) return fail("invalid_attachment");
   const cover = asset?.video ? await postAsset(poster, true) : asset;
   if (poster && !cover) return fail("invalid_attachment");
-  const { title, excerpt, category } = describePost(text);
+  const { title, excerpt, category: inferred } = describePost(text);
+  const selected = cleanString(form.get("category"),80);
+  const category = selected || inferred;
   const slug = "post-" + id;
   const previous = () => env.DB.prepare("SELECT slug FROM articles WHERE id=? AND created_by=? AND status='published'").bind(id, staff.user.id).first();
   const existing = await previous();
   if (existing) return json({ ok:true, slug:existing.slug }, 200, origin);
   const section = await env.DB.prepare(
-    "SELECT id FROM categories WHERE is_active=1 AND slug IN (?, 'national') ORDER BY CASE WHEN slug=? THEN 0 ELSE 1 END LIMIT 1"
+    "SELECT id,slug FROM categories WHERE is_active=1 AND slug IN (?, 'national') ORDER BY CASE WHEN slug=? THEN 0 ELSE 1 END LIMIT 1"
   ).bind(category, category).first();
+  if (selected && section?.slug !== selected) return fail("invalid_category");
+  if (ids.length) {
+    const available = await env.DB.prepare("SELECT COUNT(*) n FROM pending_photos WHERE owner_id=? AND id IN (SELECT value FROM json_each(?))")
+      .bind(staff.user.id,JSON.stringify(ids)).first();
+    if (available.n !== ids.length) return fail("photos_expired",409);
+  }
   const assets = asset?.video ? [asset, cover].filter(Boolean) : [cover].filter(Boolean);
   const statements = assets.map(item => env.DB.prepare(
     "INSERT INTO media (id,object_key,original_name,content_type,size_bytes,uploaded_by) VALUES (?,?,?,?,?,?)"
   ).bind(item.id,item.key,cleanString(item.file.name,180) || item.id,item.file.type,item.file.size,staff.user.id));
   statements.push(
     env.DB.prepare("INSERT INTO articles (id,slug,category_id,status,cover_media_id,created_by,updated_by,published_at) VALUES (?,?,?,'published',?,?,?,CURRENT_TIMESTAMP)")
-      .bind(id,slug,section?.id || null,cover?.id || null,staff.user.id,staff.user.id),
+      .bind(id,slug,section?.id || null,ids[0] || cover?.id || null,staff.user.id,staff.user.id),
     env.DB.prepare("INSERT INTO article_translations (article_id,language,title,excerpt,body) VALUES (?,'ar',?,?,?)")
       .bind(id,title,excerpt || null,text),
     env.DB.prepare("INSERT INTO audit_logs (actor_user_id,action,entity_type,entity_id,details_json) VALUES (?,'article_status_changed','article',?,?)")
       .bind(staff.user.id,id,JSON.stringify({ status:"published", method:"quick_post" }))
   );
+  if (ids.length) statements.push(...attachPhotos(env.DB,ids,id,staff.user.id));
   if (asset?.video) statements.push(
     env.DB.prepare("INSERT INTO videos (id,article_id,provider,external_url,title) VALUES (?,?,'other',?,?)")
       .bind(crypto.randomUUID(),id,"/api/media/" + asset.id,title)
@@ -596,13 +662,13 @@ async function importFacebookPost(env, pageId, postId, pageAccessToken) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const pathname = new URL(request.url).pathname;
     if (!pathname.startsWith("/api/auth/") && pathname !== "/api/admin/team/users") {
-      return handleRequest(request, env);
+      return handleRequest(request, env, ctx);
     }
     try {
-      return await handleRequest(request, env);
+      return await handleRequest(request, env, ctx);
     } catch (error) {
       const origin = request.headers.get("Origin");
       // Never log request bodies, cookies, salts or database errors.
@@ -612,7 +678,7 @@ export default {
   }
 };
 
-async function handleRequest(request, env) {
+async function handleRequest(request, env, ctx) {
     const url = new URL(request.url);
     const requestOrigin = request.headers.get("Origin");
     const corsOrigin = requestOrigin && allowedOrigin(requestOrigin) ? requestOrigin : null;
@@ -1096,6 +1162,10 @@ async function handleRequest(request, env) {
     }
 
 
+    if (url.pathname === "/api/admin/post-photo" && request.method === "POST") {
+      try { return await stagePhoto(request, env, corsOrigin, ctx); }
+      catch { return json({error:"upload_failed"},500,corsOrigin); }
+    }
     if (url.pathname === "/api/admin/quick-post" && request.method === "POST") {
       try { return await quickPublish(request, env, corsOrigin); }
       catch { return json({error:"post_failed"},500,corsOrigin); }
@@ -1217,9 +1287,10 @@ async function handleRequest(request, env) {
       if (!media) return json({ error: "media_not_found" }, 404, corsOrigin);
       const usage = await env.DB.prepare(
         "SELECT (SELECT COUNT(*) FROM articles WHERE cover_media_id = ?) AS article_usage, (SELECT COUNT(*) FROM authors WHERE avatar_media_id = ?) AS author_usage, " +
-        "(SELECT COUNT(*) FROM videos WHERE external_url = ?) AS video_usage"
-      ).bind(id, id, "/api/media/" + id).first();
-      if (usage?.video_usage || (usage?.article_usage || 0) > 0 || (usage?.author_usage || 0) > 0) {
+        "(SELECT COUNT(*) FROM videos WHERE external_url = ?) AS video_usage, " +
+        "(SELECT COUNT(*) FROM article_photos WHERE media_id=?) AS album_usage"
+      ).bind(id, id, "/api/media/" + id,id).first();
+      if (usage?.album_usage || usage?.video_usage || (usage?.article_usage || 0) > 0 || (usage?.author_usage || 0) > 0) {
         return json({ error: "media_in_use" }, 409, corsOrigin);
       }
       try {
@@ -1627,7 +1698,9 @@ async function handleRequest(request, env) {
             video_url: isLocal ? new URL(video.external_url, request.url).toString() : null
           };
         });
-        return json({article:{...article,cover_image_url:coverImageUrl,videos}},200,corsOrigin);
+        const photos = await env.DB.prepare("SELECT media_id FROM article_photos WHERE article_id=? ORDER BY position").bind(article.id).all();
+        const gallery = photos.results.map(row => new URL("/api/media/" + row.media_id, request.url).toString());
+        return json({article:{...displayPost(article),cover_image_url:coverImageUrl,videos,gallery}},200,corsOrigin);
       }
       const rawLimit=Number.parseInt(url.searchParams.get("limit")||"12",10);
       const limit=Number.isFinite(rawLimit)?Math.min(Math.max(rawLimit,1),50):12;
@@ -1677,6 +1750,7 @@ async function handleRequest(request, env) {
         "COALESCE(selected.title,fallback.title) AS title,"+
         "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt,"+
         "COALESCE(selected.language,fallback.language) AS content_language,"+
+        "(SELECT COUNT(*) FROM article_photos g WHERE g.article_id=a.id) AS photo_count,"+
         "(SELECT COUNT(*) FROM videos v WHERE v.article_id=a.id) AS video_count,"+views+" AS views "+
         "FROM articles a LEFT JOIN categories c ON c.id=a.category_id "+
         "LEFT JOIN article_translations selected ON selected.article_id=a.id AND selected.language=? "+
@@ -1688,7 +1762,7 @@ async function handleRequest(request, env) {
       const rows=result.results||[];
       const hasMore=rows.length>limit;
       const articles=rows.slice(0,limit).map((article)=>({
-        ...article,
+        ...displayPost(article),
         cover_image_url:article.cover_media_id
           ? new URL("/api/media/" + encodeURIComponent(article.cover_media_id),request.url).toString()
           : null
