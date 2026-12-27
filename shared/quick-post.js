@@ -234,9 +234,12 @@ export function describePost(value) {
   return { title, excerpt, category: classifyPost(text).replace(/^cat-/, "") };
 }
 
-export function displayPost(row) {
-  if (row.slug !== "post-" + row.id || !row.title?.startsWith("#")) return row;
-  const join = row.title.endsWith("…") ? " " : "\n";
-  const headline = describePost(row.title.replace(/…$/, "") + join + (row.excerpt || ""));
-  return { ...row, title: headline.title, excerpt: headline.excerpt || null };
+export function displayPost({legacy_intro, ...row}) {
+  const raw = row.body || legacy_intro;
+  if (!raw || row.slug !== "post-" + row.id || !row.title?.startsWith("#")) return row;
+  const first = raw.split(/\r?\n/,1)[0].replace(/\s+/g," ").trim();
+  // Older automatic titles were capped at 110 characters. Keep manually edited headlines.
+  if (first !== row.title.trim() && !(row.title.endsWith("…") && first.startsWith(row.title.slice(0,-1)))) return row;
+  const {title, excerpt} = describePost(raw);
+  return {...row, title, excerpt:excerpt || null};
 }

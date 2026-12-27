@@ -25,7 +25,20 @@ const problems = {
 };
 
 // Some mobile browsers defer loading video until playback. A poster is optional.
-function videoPoster(video) {
+async function videoPoster(video) {
+  if (video && !video.error && video.readyState < 2) {
+    await new Promise(resolve => {
+      const finish = () => {
+        clearTimeout(timer);
+        video.removeEventListener("loadeddata",finish);
+        video.removeEventListener("error",finish);
+        resolve();
+      };
+      const timer = setTimeout(finish,3000);
+      video.addEventListener("loadeddata",finish);
+      video.addEventListener("error",finish);
+    });
+  }
   if (!video?.videoWidth || !video.videoHeight || video.readyState < 2) return null;
   try {
     const canvas = document.createElement("canvas");

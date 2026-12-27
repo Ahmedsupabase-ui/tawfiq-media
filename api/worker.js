@@ -1750,6 +1750,8 @@ async function handleRequest(request, env, ctx) {
         "COALESCE(selected.title,fallback.title) AS title,"+
         "COALESCE(selected.excerpt,fallback.excerpt) AS excerpt,"+
         "COALESCE(selected.language,fallback.language) AS content_language,"+
+        "CASE WHEN a.slug='post-'||a.id AND substr(COALESCE(selected.title,fallback.title),1,1)='#' " +
+        "THEN substr(COALESCE(selected.body,fallback.body),1,600) END AS legacy_intro," +
         "(SELECT COUNT(*) FROM article_photos g WHERE g.article_id=a.id) AS photo_count,"+
         "(SELECT COUNT(*) FROM videos v WHERE v.article_id=a.id) AS video_count,"+views+" AS views "+
         "FROM articles a LEFT JOIN categories c ON c.id=a.category_id "+

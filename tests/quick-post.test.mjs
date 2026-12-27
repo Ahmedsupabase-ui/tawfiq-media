@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import worker from "../api/worker.js";
-import { describePost, fileProblem, MAX_VIDEO } from "../shared/quick-post.js";
+import { describePost, displayPost, fileProblem, MAX_VIDEO } from "../shared/quick-post.js";
 
+const legacy=displayPost({id:"a",slug:"post-a",title:"#مهرجان…",legacy_intro:"#مهرجان الثقافة\nأنشطة المهرجان\n#تابعونا"});
+assert.equal(legacy.title,"مهرجان الثقافة");
+assert.equal(legacy.excerpt,"أنشطة المهرجان");
+assert.ok(!("legacy_intro" in legacy));
 const db = new DatabaseSync(":memory:");
 const token = randomUUID();
 db.exec(`
