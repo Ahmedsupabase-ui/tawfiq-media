@@ -75,7 +75,7 @@ function PublisherForm({ reload }) {
   }
 
   return <form className="cms-form" onSubmit={submit}>
-    <p className="cms-hint">يمكن للناشر نشر جميع الأخبار وتعديلها ونقلها إلى السلة. لا يمكنه إدارة الحسابات أو الإعلانات.</p>
+    <p className="cms-hint">يمكن للناشر نشر جميع الأخبار وتعديلها ونقلها إلى السلة. يمكنه إدارة إعلاناته فقط، ولا يمكنه إدارة الحسابات.</p>
     <label>رقم الحساب
       <input name="number" dir="ltr" inputMode="numeric" autoComplete="off" required maxLength={32} placeholder="4 إلى 15 رقمًا" />
     </label>
@@ -200,15 +200,15 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
     if (canManageVideos) items.push({ id: "videos", label: "الفيديوهات", icon: Video });
     if (canManageMedia) items.push({ id: "media", label: "مكتبة الوسائط", icon: FileImage });
     if (canManageAuthors) items.push({ id: "authors", label: "الطاقم الصحفي", icon: Users });
+    if (canPublish) items.push({ id: "ads", label: "الإعلانات", icon: Megaphone });
     if (isSuperAdmin) {
       items.push({ id: "users", label: "حسابات الفريق", icon: Shield });
       items.push({ id: "facebook", label: "فيسبوك", icon: Facebook });
-      items.push({ id: "ads", label: "الإعلانات", icon: Megaphone });
       items.push({ id: "analytics", label: "الإحصائيات", icon: Activity });
       items.push({id:"audit",label:"سجل العمليات",icon:BookOpen});
     }
     return items;
-  }, [canManageVideos, canManageMedia, canManageAuthors, isSuperAdmin]);
+  }, [canManageVideos, canManageMedia, canManageAuthors, isSuperAdmin, canPublish]);
 
   async function loadArticles(offset=articleOffset,query=articleQuery,status=articleStatus) {
     if(typeof offset!=="number")offset=articleOffset;
@@ -572,11 +572,11 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
 
       {mustChangePassword && <div className="cms-alert cms-alert--warning"><AlertCircle size={18} /><span>يجب تغيير كلمة المرور قبل مواصلة استخدام لوحة الإدارة.</span><button onClick={onChangePassword}>تغيير كلمة المرور</button></div>}
 
-      {isSuperAdmin && tab === "overview" && <div className="cms-shortcuts">
-        <button className="cms-ghost-button" disabled={loading || busy} onClick={() => setTab("users")}><UserPlus size={17}/> إضافة حساب</button>
-        <button className="cms-ghost-button" disabled={loading || busy} onClick={() => setTab("ads")}><Megaphone size={17}/> الإعلانات والداعمون</button>
+      {canPublish && tab === "overview" && <div className="cms-shortcuts">
+        {isSuperAdmin && <button className="cms-ghost-button" disabled={loading || busy} onClick={() => setTab("users")}><UserPlus size={17}/> إضافة حساب</button>}
+        <button className="cms-ghost-button" disabled={loading || busy} onClick={() => setTab("ads")}><Megaphone size={17}/> إضافة إعلان</button>
       </div>}
-      {isPublisher && <button className="cms-ghost-button" disabled={busy} onClick={onChangePassword}>تغيير كلمة المرور</button>}
+      {isPublisher && tab === "overview" && <button className="cms-ghost-button" disabled={busy} onClick={onChangePassword}>تغيير كلمة المرور</button>}
       {canPublish && <div hidden={tab !== "overview"}>
         <QuickPost userId={user.id} categories={categories} busy={busy} setBusy={setBusy}
           onPublished={() => { setArticleQuery(""); setArticleStatus(""); setArticleOffset(0);
@@ -584,10 +584,12 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
           }} />
         <Storage bytes={counts?.bytes}/>
       </div>}
+      {tab !== "ads" && <>
       <div className="cms-welcome"><div><span className="cms-eyebrow">إدارة المنصة</span><h1>لوحة التحكم</h1><p>تحرير المحتوى ومتابعة النشر والوسائط والطاقم الصحفي.</p></div><button className="cms-refresh" onClick={refreshAll} disabled={loading || busy}><RefreshCw size={16} /> تحديث البيانات</button></div>
 
       <div className="cms-stats">{stats.map((item) => { const Icon = item.icon; return <div className="cms-stat" key={item.label}><span><Icon size={17} /></span><strong>{item.value}</strong><small>{item.label}</small></div>; })}</div>
 
+      </>}
       <nav className="cms-tabs" aria-label="أقسام الإدارة">{tabs.map((item) => { const Icon = item.icon; return <button key={item.id} className={tab === item.id ? "is-active" : ""} aria-current={tab===item.id?"page":undefined} onClick={() => setTab(item.id)}><Icon size={17} /> {item.label}</button>; })}</nav>
 
       {error && <div className="cms-alert cms-alert--error" role="alert"><AlertCircle size={17} /> {error}<button onClick={() => setError("")}><X size={15} /></button></div>}
@@ -735,7 +737,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
               const assigned = String(member.role_codes || "").split(",").filter(Boolean);
               return <article className="cms-user-card" key={member.id}>
                 <div className="cms-user-card-top"><div><strong>{member.display_name}</strong><span dir="ltr">{member.number || member.email}</span></div><span className={member.status === "active" ? "cms-user-state is-active" : "cms-user-state"}>{member.status === "active" ? "نشط" : "موقوف"}</span></div>
-                {member.number ? <p className="cms-hint">ناشر · نشر وتحرير وحذف الأخبار</p> : <div className="cms-role-checks">{teamRoles.filter(role => role.code !== "publisher").map((role) => <label key={role.code}><input type="checkbox" checked={assigned.includes(role.code)} disabled={busy || member.id === user.id} onChange={(e) => updateUserRole(member, role.code, e.target.checked)} />{ROLE_LABELS[role.code] || role.name || role.code}</label>)}</div>}
+                {member.number ? <p className="cms-hint">ناشر · الأخبار وإعلاناته الخاصة</p> : <div className="cms-role-checks">{teamRoles.filter(role => role.code !== "publisher").map((role) => <label key={role.code}><input type="checkbox" checked={assigned.includes(role.code)} disabled={busy || member.id === user.id} onChange={(e) => updateUserRole(member, role.code, e.target.checked)} />{ROLE_LABELS[role.code] || role.name || role.code}</label>)}</div>}
                 {member.id !== user.id && <button className="cms-ghost-button" onClick={() => updateUserStatus(member, member.status === "active" ? "suspended" : "active")} disabled={busy}>{member.status === "active" ? "إيقاف الحساب" : "إعادة تفعيل الحساب"}</button>}
               </article>;
             })}</div>
@@ -768,7 +770,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
           </section>
         </div>
       )}
-      {!loading && tab === "ads" && isSuperAdmin && <AdsManager />}
+      {!loading && tab === "ads" && canPublish && <AdsManager request={apiRequest} media={media} setMedia={setMedia} />}
       {!loading && tab === "analytics" && isSuperAdmin && <AnalyticsPanel />}
     </section>
   );

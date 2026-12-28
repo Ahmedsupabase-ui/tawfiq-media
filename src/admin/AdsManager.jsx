@@ -1,77 +1,189 @@
+import { useEffect, useRef, useState } from "react";
+import { ImagePlus, Images, Pencil, Trash2, Pause, Play, X } from "lucide-react";
 import { optimizePhoto } from "./optimizePhoto";
-import {useEffect,useMemo,useState} from "react";
-import {Megaphone,Save,RefreshCw,Trash2,Pencil,Pause,Play,Eye,MousePointerClick,CalendarDays,ExternalLink,ImagePlus,X} from "lucide-react";
-const API="https://api.tawfiq-media.net";
-const PLACEMENTS=[["home_top","أعلى الصفحة الرئيسية"],["home_mid","الداعمون · وسط الصفحة الرئيسية"],["news_top","أعلى صفحات الأخبار والأقسام"],["article_bottom","أسفل المقال"],["footer","قبل تذييل الموقع"]];
-const EMPTY={name:"",mediaId:"",targetUrl:"",placement:"home_mid",altAr:"",altFr:"",status:"paused",startsAt:"",endsAt:"",sortOrder:"100"};
-async function api(path,options={}){const r=await fetch(API+path,{...options,credentials:"include",headers:{...(typeof options.body==="string"?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"request_failed");return d;}
-const toLocal=v=>v?String(v).replace(" ","T").slice(0,16):"";
-const dateLabel=v=>{if(!v)return "دون تاريخ";const d=new Date(String(v).replace(" ","T")+(String(v).endsWith("Z")?"":"Z"));return Number.isNaN(d.getTime())?v:new Intl.DateTimeFormat("ar-MR",{dateStyle:"medium"}).format(d);};
-export default function AdsManager(){
- const [ads,setAds]=useState([]),[media,setMedia]=useState([]),[form,setForm]=useState(EMPTY),[editId,setEditId]=useState("");
- const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
- async function load(){setLoading(true);setError("");try{const [a,m]=await Promise.all([api("/api/admin/ads"),api("/api/admin/media")]);setAds(Array.isArray(a.ads)?a.ads:[]);setMedia(Array.isArray(m.media)?m.media:[]);}catch{setError("تعذر تحميل الإعلانات أو مكتبة الصور. تحقق من الجلسة والصلاحيات.");}finally{setLoading(false);}}
- useEffect(()=>{load();},[]);
- const stats=useMemo(()=>ads.reduce((s,a)=>({active:s.active+(a.status==="active"?1:0),views:s.views+Number(a.impressions_count||0),clicks:s.clicks+Number(a.clicks_count||0)}),{active:0,views:0,clicks:0}),[ads]);
- function reset(){setEditId("");setForm({...EMPTY});}
- function edit(a){setEditId(a.id);setForm({name:a.name||"",mediaId:a.media_id||"",targetUrl:a.target_url||"",placement:a.placement||"home_mid",altAr:a.alt_ar||"",altFr:a.alt_fr||"",status:a.status||"paused",startsAt:toLocal(a.starts_at),endsAt:toLocal(a.ends_at),sortOrder:String(a.sort_order??100)});document.querySelector(".ads-layout")?.scrollIntoView();}
- async function save(e){e.preventDefault();setBusy(true);setError("");setNotice("");try{await api(editId?"/api/admin/ads/"+encodeURIComponent(editId):"/api/admin/ads",{method:editId?"PATCH":"POST",body:JSON.stringify({...form,sortOrder:Number(form.sortOrder||100),startsAt:form.startsAt||null,endsAt:form.endsAt||null})});setNotice(form.status==="paused"?"حُفظ الإعلان متوقفًا. اضغط على زر التشغيل لعرضه.":"حُفظ الإعلان، وسيظهر خلال فترة العرض المحددة.");reset();await load();}catch(e){const m={ad_media_required:"اختر صورة من مكتبة الوسائط أولاً.",ad_target_invalid:"أدخل رابط HTTPS صحيحًا.",ad_dates_invalid:"تحقق من تاريخ بداية الإعلان ونهايته."};setError(m[e.message]||"تعذر حفظ الإعلان. تحقق من البيانات.");}finally{setBusy(false);}}
- async function toggle(a){setBusy(true);setError("");setNotice("");try{await api("/api/admin/ads/"+encodeURIComponent(a.id),{method:"PATCH",body:JSON.stringify({name:a.name,mediaId:a.media_id,targetUrl:a.target_url,placement:a.placement,altAr:a.alt_ar||"",altFr:a.alt_fr||"",status:a.status==="active"?"paused":"active",startsAt:a.starts_at||null,endsAt:a.ends_at||null,sortOrder:a.sort_order})});setNotice(a.status==="active"?"تم إيقاف الإعلان.":"تم تشغيل الإعلان.");await load();}catch{setError("تعذر تغيير حالة الإعلان.");}finally{setBusy(false);}}
- async function remove(a){if(!window.confirm("حذف الإعلان «"+a.name+"» نهائيًا؟"))return;setBusy(true);setError("");setNotice("");try{await api("/api/admin/ads/"+encodeURIComponent(a.id),{method:"DELETE"});if(editId===a.id)reset();setNotice("تم حذف الإعلان.");await load();}catch{setError("تعذر حذف الإعلان.");}finally{setBusy(false);}}
- const [uploading,setUploading]=useState(false);
- async function upload(event) {
-   const file = event.target.files?.[0];
-   if (!file) return;
-   event.target.value = "";
-   setUploading(true);
-   setError("");
-   setNotice("");
-   try {
-     const data = new FormData();
-     data.append("file", await optimizePhoto(file));
-     const {media: image} = await api("/api/admin/media", {method:"POST",body:data});
-     setMedia(old => [image,...old.filter(item=>item.id!==image.id)]);
-     setForm(old => ({...old,mediaId:image.id}));
-   } catch {
-     setError("تعذّر رفع الصورة. اختر صورة JPEG أو PNG أو WebP بحجم لا يتجاوز 12 ميغابايت بعد الضغط.");
-   } finally {
-     setUploading(false);
-   }
- }
- const chosen=media.find(m=>m.id===form.mediaId);
- return <div className="ads-manager">
-  <div className="ads-manager-intro"><div className="ads-manager-icon"><Megaphone size={24}/></div><div><span className="cms-eyebrow">الإعلانات والرعايات</span><h2>إدارة المساحات الإعلانية</h2><p>تصلك طلبات الحجز عبر واتساب من زر «أعلن معنا». بعد الاتفاق مع المعلن، ارفع الصورة وأدخل الرابط واختر «نشط» لبدء العرض.</p></div><button className="cms-ghost-button" onClick={load} disabled={loading||busy||uploading}><RefreshCw size={15}/> تحديث</button></div>
-  <div className="ads-stat-grid"><div className="ads-stat-card"><span><Megaphone size={17}/> إعلانات نشطة</span><strong>{stats.active}</strong><small>من أصل {ads.length}</small></div><div className="ads-stat-card"><span><Eye size={17}/> مرات الظهور</span><strong>{stats.views.toLocaleString("ar-MR")}</strong><small>مشاهدات المساحات الإعلانية</small></div><div className="ads-stat-card"><span><MousePointerClick size={17}/> النقرات</span><strong>{stats.clicks.toLocaleString("ar-MR")}</strong><small>الزيارات المسجلة للإعلانات</small></div></div>
 
-  <div className="ads-layout">
-   <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">{editId?"تعديل إعلان":"إعلان جديد"}</span><h2>{editId?"تحديث بيانات الإعلان":"إضافة إعلان إلى الموقع"}</h2></div><ImagePlus size={22}/></div>
-    <form className="cms-form" onSubmit={save}>
-     <label>اسم الإعلان أو المعلن<input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} required maxLength={180} placeholder="اسم الشركة أو الحملة"/></label>
-     <label>{uploading ? "جارٍ تجهيز الصورة ورفعها…" : "رفع صورة من الجهاز"}
-       <input type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} disabled={busy||loading||uploading}/>
-     </label>
-     <label>الصورة من مكتبة الوسائط<select value={form.mediaId} onChange={e=>setForm({...form,mediaId:e.target.value})} required><option value="">اختر صورة الإعلان</option>{media.filter(m=>m.content_type?.startsWith("image/")).map(m=><option key={m.id} value={m.id}>{m.original_name}</option>)}</select></label>
-     {chosen&&<div className="ads-preview"><img src={API+chosen.url} alt="معاينة الإعلان"/><span>معاينة الإعلان</span></div>}
-     <label>رابط الوجهة (HTTPS)<input dir="ltr" type="url" value={form.targetUrl} onChange={e=>setForm({...form,targetUrl:e.target.value})} required placeholder="https://example.com"/></label>
-     <label>مكان الظهور<select value={form.placement} onChange={e=>setForm({...form,placement:e.target.value})}>{PLACEMENTS.map(p=><option key={p[0]} value={p[0]}>{p[1]}</option>)}</select></label>
-     <div className="cms-form-row"><label>بداية العرض (نواكشوط)<input type="datetime-local" value={form.startsAt} onChange={e=>setForm({...form,startsAt:e.target.value})}/></label><label>نهاية العرض (نواكشوط)<input type="datetime-local" value={form.endsAt} onChange={e=>setForm({...form,endsAt:e.target.value})}/></label></div>
-     <div className="cms-form-row"><label>النص البديل بالعربية<input value={form.altAr} onChange={e=>setForm({...form,altAr:e.target.value})} maxLength={240}/></label><label>Texte alternatif<input value={form.altFr} onChange={e=>setForm({...form,altFr:e.target.value})} maxLength={240}/></label></div>
-     <div className="cms-form-row"><label>ترتيب العرض<input type="number" min="0" max="9999" value={form.sortOrder} onChange={e=>setForm({...form,sortOrder:e.target.value})}/></label><label>الحالة<select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}><option value="paused">متوقف</option><option value="active">نشط</option></select></label></div>
-     {error&&<p role="alert" className="ads-feedback is-error">{error}</p>}
-     {notice&&<p role="status" className="ads-feedback is-success">{notice}</p>}
-     <button className="cms-primary-button" disabled={busy||uploading||!media.some(m=>m.id===form.mediaId)}><Save size={16}/>{busy?"جارٍ الحفظ…":editId?"حفظ التعديلات":"إضافة الإعلان"}</button>
-     {editId&&<button type="button" className="cms-ghost-button" onClick={reset}><X size={15}/> إلغاء التعديل</button>}{!media.length&&<p className="cms-hint">يمكنك رفع الصورة مباشرة هنا.</p>}
-    </form>
-   </section>
-   <section className="cms-panel"><div className="cms-panel-heading"><div><span className="cms-eyebrow">الحملات الإعلانية</span><h2>الإعلانات المسجلة ({ads.length})</h2></div><Megaphone size={22}/></div>
-    {loading?<div className="cms-empty">جارٍ تحميل الإعلانات…</div>:!ads.length?<div className="ads-empty"><Megaphone size={28}/><strong>لم تضف إعلانات بعد</strong><span>ستظهر حملات العملاء هنا بعد إضافتها.</span></div>:
-    <div className="ads-list">{ads.map(a=><article className="ads-item" key={a.id}>{a.image_url?<img src={API+a.image_url} alt={a.alt_ar||a.name} loading="lazy"/>:<div className="ads-image-empty"><ImagePlus size={22}/></div>}
-     <div className="ads-item-content"><div className="ads-item-title"><strong>{a.name}</strong><span className={a.status==="active"?"ads-state is-active":"ads-state"}>{a.status==="active"?"نشط":"متوقف"}</span></div><small>{PLACEMENTS.find(p=>p[0]===a.placement)?.[1]||a.placement}</small>
-      <div className="ads-metrics"><span><Eye size={13}/>{Number(a.impressions_count||0).toLocaleString("ar-MR")}</span><span><MousePointerClick size={13}/>{Number(a.clicks_count||0).toLocaleString("ar-MR")}</span><span><CalendarDays size={13}/>{dateLabel(a.starts_at)} – {dateLabel(a.ends_at)}</span></div>
-      <a className="ads-target-link" href={a.target_url} target="_blank" rel="noreferrer"><ExternalLink size={13}/> فتح الوجهة</a>
-     </div><div className="ads-item-actions"><button onClick={()=>toggle(a)} disabled={busy||uploading} aria-label={a.status==="active"?"إيقاف الإعلان":"تشغيل الإعلان"}>{a.status==="active"?<Pause size={15}/>:<Play size={15}/>}</button><button onClick={()=>edit(a)} disabled={busy||uploading} aria-label="تعديل"><Pencil size={15}/></button><button className="is-danger" onClick={()=>remove(a)} disabled={busy||uploading} aria-label="حذف"><Trash2 size={15}/></button></div>
-    </article>)}</div>}
-   </section>
-  </div>
- </div>;
+const API = "https://api.tawfiq-media.net";
+const places = {
+  home_mid: "الصفحة الرئيسية", home_top: "بعد آخر الأخبار",
+  news_top: "الأخبار والأقسام", article_bottom: "تحت الخبر", footer: "أسفل الموقع"
+};
+const empty = {
+  name:"", mediaId:"", targetUrl:"", placement:"home_mid", status:"active",
+  startsAt:"", endsAt:"", altAr:"", altFr:"", sortOrder:100
+};
+const local = value => value?.replace(" ", "T").slice(0,16) || "";
+const fromAd = ad => ({
+  name:ad.name, mediaId:ad.media_id, targetUrl:ad.target_url, placement:ad.placement,
+  status:ad.status, startsAt:local(ad.starts_at), endsAt:local(ad.ends_at),
+  altAr:ad.alt_ar || "", altFr:ad.alt_fr || "", sortOrder:ad.sort_order
+});
+function state(ad) {
+  if (ad.status !== "active") return "متوقف";
+  const now = new Date().toISOString().slice(0,19).replace("T"," ");
+  if (ad.ends_at && ad.ends_at < now) return "انتهى";
+  return ad.starts_at && ad.starts_at > now ? "مجدول" : "نشط";
+}
+
+export default function AdsManager({request, media, setMedia}) {
+  const [ads,setAds] = useState([]);
+  const [form,setForm] = useState(empty);
+  const [editing,setEditing] = useState(null);
+  const [gallery,setGallery] = useState(false);
+  const [busy,setBusy] = useState("");
+  const [error,setError] = useState("");
+  const [notice,setNotice] = useState("");
+  const [loadFailed,setLoadFailed] = useState(false);
+  const fileInput = useRef(null);
+  const editor = useRef(null);
+  const options = useRef(null);
+  const images = media.filter(m => m.content_type?.startsWith("image/"));
+  const chosen = images.find(m => m.id === form.mediaId);
+  const preview = chosen?.url || (editing?.media_id === form.mediaId && editing?.image_url);
+
+  async function load() {
+    try {
+      const result = await request("/api/admin/ads");
+      setAds(result.ads || []);
+      setLoadFailed(false);
+    } catch { setLoadFailed(true); }
+  }
+  useEffect(() => { load(); }, []);
+  function reset(ad = null) {
+    setEditing(ad);
+    setForm(ad ? fromAd(ad) : empty);
+    setGallery(false);
+    if (options.current) options.current.open = false;
+    setError("");
+    setNotice("");
+  }
+  function select(id) {
+    setForm(old => ({...old, mediaId:id}));
+    setGallery(false);
+    setError("");
+    setNotice("");
+  }
+  function field(key) {
+    return {value: form[key], onChange: e => setForm({...form,[key]:e.target.value})};
+  }
+  async function upload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    setError("");
+    setNotice("");
+    setBusy("جارٍ تجهيز الصورة…");
+    try {
+      const data = new FormData();
+      data.append("file", await optimizePhoto(file));
+      setBusy("جارٍ رفع الصورة…");
+      const {media:image} = await request("/api/admin/media", {method:"POST", body:data});
+      setMedia(old => [image, ...old.filter(m => m.id !== image.id)]);
+      select(image.id);
+    } catch {
+      setError("تعذّر رفع الصورة. جرّب صورة أخرى أصغر من 12 ميغابايت.");
+    } finally { setBusy(""); }
+  }
+  async function save(e) {
+    e.preventDefault();
+    if (busy || !form.mediaId) return;
+    setBusy("جارٍ الحفظ…");
+    setError("");
+    setNotice("");
+    try {
+      const path = "/api/admin/ads" + (editing ? "/" + editing.id : "");
+      await request(path, {method: editing ? "PATCH" : "POST", body: JSON.stringify(form)});
+      const status = state({status:form.status, starts_at:form.startsAt.replace("T"," "), ends_at:form.endsAt.replace("T"," ")});
+      reset();
+      setNotice(status === "نشط" ? "تم النشر · " + places[form.placement] : "تم الحفظ · " + status);
+      await load();
+    } catch (err) {
+      if (options.current) options.current.open = true;
+      setError(({ad_target_invalid:"تحقق من الرابط أو اتركه فارغًا.", ad_dates_invalid:"اختر نهاية بعد بداية العرض."})[err.message] || "تعذّر الحفظ. أعد المحاولة.");
+    } finally { setBusy(""); }
+  }
+  async function change(ad, remove = false) {
+    if (remove && !window.confirm("حذف الإعلان من الموقع؟")) return;
+    setBusy("جارٍ التحديث…");
+    setError("");
+    setNotice("");
+    try {
+      const status = ad.status === "active" ? "paused" : "active";
+      await request("/api/admin/ads/" + ad.id, remove ? {method:"DELETE"} : {
+        method:"PATCH", body:JSON.stringify({...fromAd(ad), status, startsAt:ad.starts_at, endsAt:ad.ends_at})
+      });
+      if (editing?.id === ad.id) reset();
+      await load();
+    } catch { setError("تعذّر تحديث الإعلان. حاول مرة أخرى."); }
+    finally { setBusy(""); }
+  }
+
+  return <div className="ads-manager ads-layout">
+    <section ref={editor} className="cms-panel">
+      <div className="cms-panel-heading">
+        <h2>{editing ? "تعديل الإعلان" : "إضافة إعلان"}</h2>
+        {editing && <button className="cms-ghost-button" disabled={!!busy} onClick={() => reset()}>إلغاء</button>}
+      </div>
+      <form onSubmit={save} aria-busy={!!busy}>
+        <fieldset disabled={!!busy} className="cms-form">
+          <input hidden ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={upload}/>
+          {preview && <div className="ads-preview">
+            <img src={API + preview} alt="معاينة الصورة"/>
+            <button type="button" aria-label="إزالة الصورة" onClick={() => select("")}><X size={19}/></button>
+          </div>}
+          <button type="button" className="ad-pick" onClick={() => fileInput.current.click()}>
+            <ImagePlus size={22}/>{preview ? "تغيير الصورة" : "اختر صورة"}
+          </button>
+          {!!images.length && <button type="button" className="ad-library" aria-expanded={gallery} onClick={() => setGallery(!gallery)}>
+            <Images size={17}/>{gallery ? "إغلاق المكتبة" : "اختيار من المكتبة"}
+          </button>}
+          {gallery && <div className="ad-thumbs">{images.map(m =>
+            <button key={m.id} type="button" aria-pressed={m.id === form.mediaId} onClick={() => select(m.id)}>
+              <img loading="lazy" alt={m.alt_ar || m.original_name} src={API + m.url}/>
+            </button>)}</div>}
+          <p className="cms-hint">مكان العرض · {places[form.placement]}</p>
+          <details ref={options} className="ad-options">
+            <summary>خيارات إضافية</summary>
+            <div className="cms-form">
+              <label>رابط عند الضغط (اختياري)<input type="text" inputMode="url" dir="ltr" maxLength={1200} placeholder="https://" {...field("targetUrl")}/></label>
+              <label>مكان العرض<select {...field("placement")}>{Object.entries(places).map(([id,title]) => <option key={id} value={id}>{title}</option>)}</select></label>
+              <label>اسم داخلي (اختياري)<input maxLength={180} {...field("name")}/></label>
+              <label>بداية العرض بتوقيت نواكشوط<input type="datetime-local" {...field("startsAt")}/></label>
+              <label>نهاية العرض بتوقيت نواكشوط<input type="datetime-local" {...field("endsAt")}/></label>
+              <label>وصف الصورة بالعربية<input maxLength={240} {...field("altAr")}/></label>
+              <label>وصف الصورة بالفرنسية<input dir="ltr" maxLength={240} {...field("altFr")}/></label>
+              <label>ترتيب العرض<input type="number" min="0" max="9999" {...field("sortOrder")}/></label>
+              <label>الحالة<select {...field("status")}><option value="active">نشط</option><option value="paused">متوقف</option></select></label>
+            </div>
+          </details>
+          <button type="submit" disabled={!form.mediaId} className="cms-primary-button">
+            {busy || (editing ? "حفظ التعديلات" : form.status === "paused" ? "حفظ" : "نشر")}
+          </button>
+        </fieldset>
+        {error && <p className="ads-feedback is-error" role="alert">{error}</p>}
+        {notice && <p className="ads-feedback" role="status">{notice}</p>}
+      </form>
+    </section>
+    {(ads.length > 0 || loadFailed) && <section className="cms-panel">
+      <div className="cms-panel-heading"><h2>الإعلانات ({ads.length})</h2><button onClick={load} disabled={!!busy} className="cms-ghost-button">تحديث</button></div>
+      {loadFailed && <p role="alert">تعذّر تحميل القائمة. اضغط على تحديث.</p>}
+      {ads.map(ad => <article className="ads-item" key={ad.id}>
+        <div className="ads-item-content">
+          {ad.image_url && <img src={API + ad.image_url} alt={ad.name} loading="lazy"/>}
+          <div><strong>{ad.name}</strong> · {state(ad)}</div>
+          <small>{places[ad.placement]}</small>
+          <div className="ads-metrics">{ad.impressions_count} ظهور
+            {ad.target_url && <> · {ad.clicks_count} نقرة <a href={ad.target_url} target="_blank" rel="noreferrer">فتح الرابط</a></>}
+          </div>
+        </div>
+        <div className="ads-item-actions">
+          <button disabled={!!busy} onClick={() => change(ad)}>{ad.status === "active" ? <><Pause size={15}/> إيقاف</> : <><Play size={15}/> تشغيل</>}</button>
+          <button disabled={!!busy} onClick={() => {reset(ad);editor.current.scrollIntoView();}}><Pencil size={15}/> تعديل</button>
+          <button disabled={!!busy} aria-label="حذف الإعلان" onClick={() => change(ad,true)}><Trash2 size={16}/></button>
+        </div>
+      </article>)}
+      <details className="ad-options"><summary>الإحصائيات</summary>
+        <p>{ads.filter(a=>state(a)==="نشط").length} نشط · {ads.reduce((n,a)=>n+a.impressions_count,0)} ظهور · {ads.reduce((n,a)=>n+a.clicks_count,0)} نقرة</p>
+      </details>
+    </section>}
+  </div>;
 }

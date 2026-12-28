@@ -147,11 +147,11 @@ function SponsorLink({lang, compact = false}) {
     : "Bonjour, je souhaite connaître les tarifs et les espaces disponibles pour une publicité ou un partenariat avec Tawfiq Media.";
   return <aside className={"sponsor-invite" + (compact ? " is-compact" : "")}>
     <div>
-      <strong>{ar ? "الإعلانات والرعاية" : "Publicité et partenariats"}</strong>
+      <strong>{ar ? "الشراكات" : "Partenariats"}</strong>
       {!compact && <p>{ar ? "للحجز ومعرفة الأسعار، تواصل مع التوفيق ميديا عبر واتساب." : "Contactez Tawfiq Media sur WhatsApp pour les tarifs et réservations."}</p>}
     </div>
     <a href={"https://wa.me/" + BRAND.phoneInternational.replace(/\D/g, "") + "?text=" + encodeURIComponent(message)}
-       target="_blank" rel="noopener noreferrer"><MessageCircle size={18} aria-hidden/>{ar ? "أعلن معنا" : "Nous contacter"}</a>
+       target="_blank" rel="noopener noreferrer"><MessageCircle size={18} aria-hidden/>{ar ? "كن داعمًا" : "Devenir partenaire"}</a>
   </aside>;
 }
 
@@ -190,7 +190,7 @@ function AdImage({ad, lang}) {
     };
   }, [ad.id]);
   return <img ref={image} src={API_BASE + ad.image_url} loading="lazy"
-    alt={(lang === "fr" ? ad.alt_fr : ad.alt_ar) || ad.name} />;
+    alt={lang === "fr" ? ad.alt_fr || "Partenaire" : ad.alt_ar || "داعم"} />;
 }
 
 function AdSlot({ lang, placement }) {
@@ -208,32 +208,18 @@ function AdSlot({ lang, placement }) {
       active = false;
     };
   }, [placement]);
-  const partners = placement === "home_mid";
-  const article = placement === "article_bottom";
-  if (!ads.length && !partners && !article) return null;
+  if (!ads.length) return placement === "home_mid" ? <SponsorLink lang={lang} compact/> : null;
   return (
-    <section
-      className={"ad-slot ad-slot--" + placement}
-      aria-label={lang === "ar" ? "إعلانات ورعاية" : "Publicités et partenariats"}
-    >
-      {partners && ads.length > 0 && <h2>{lang === "ar" ? "الداعمون" : "Nos partenaires"}</h2>}
-      {ads.map((a) => (
-        <a
-          className="ad-card"
-          key={a.id}
-          href={API_BASE + a.click_url}
-          target="_blank"
-          rel="sponsored noopener noreferrer"
-        >
-          <AdImage ad={a} lang={lang} />
-          <span>
-            <small>{lang === "ar" ? "إعلان" : "PUBLICITÉ"}</small>
-            <strong>{a.name}</strong>
-          </span>
+    <aside className={"ad-slot ad-slot--" + placement}>
+      <small>{lang === "ar" ? "برعاية" : "Avec le soutien de"}</small>
+      {ads.map(ad => ad.click_url ? (
+        <a key={ad.id} className="ad-card" href={API_BASE + ad.click_url} target="_blank" rel="sponsored noopener noreferrer">
+          <AdImage ad={ad} lang={lang}/>
         </a>
+      ) : (
+        <div key={ad.id} className="ad-card"><AdImage ad={ad} lang={lang}/></div>
       ))}
-      {(partners || article) && <SponsorLink lang={lang} compact={article || ads.length > 0}/>}
-    </section>
+    </aside>
   );
 }
 function setMetaContent(selector, content, attribute, key) {

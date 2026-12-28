@@ -90,10 +90,33 @@ try {
   assert.equal(numeric.status, 200);
   assert.deepEqual((await numeric.json()).user.roles, ["publisher"]);
   const staff = numeric.headers.get("set-cookie").split(";")[0];
-  for (const path of ["team", "ads", "editorial/audit", "trash"]) {
+  for (const path of ["team", "editorial/audit", "trash"]) {
     assert.equal((await admin(path, staff)).status, 403);
   }
   assert.equal((await admin("team/users", staff, publisher)).status, 403);
+  db.exec("CREATE TABLE media(id TEXT PRIMARY KEY, content_type TEXT, original_name TEXT); INSERT INTO media VALUES ('photo','image/jpeg','sample.jpg');");
+  db.exec(readFileSync(new URL("../migrations/0005_ads_and_analytics.sql", import.meta.url), "utf8"));
+  const imageOnly = {mediaId:"photo"};
+  const sponsored = {mediaId:"photo", targetUrl:"https://example.invalid/"};
+  const ownerAd = await (await admin("ads", owner, sponsored)).json();
+  const own = await admin("ads", staff, imageOnly);
+  assert.equal(own.status, 201);
+  const ownId = (await own.json()).id;
+  const visible = (await (await admin("ads", staff)).json()).ads;
+  assert.deepEqual(visible.map(ad => ad.id), [ownId]);
+  assert.equal((await (await admin("ads", owner)).json()).ads.length, 2);
+  for (const method of ["PATCH", "DELETE"]) {
+    assert.equal((await admin("ads/" + ownerAd.id, staff, imageOnly, method)).status, 404);
+  }
+  const list = async () => (await (await worker.fetch(new Request("https://api.tawfiq-media.net/api/public/ads?placement=home_mid"),env)).json()).ads;
+  const publicAds = await list();
+  assert.equal(publicAds.find(ad => ad.id === ownId).click_url, null);
+  assert.ok(publicAds.find(ad => ad.id === ownerAd.id).click_url);
+  assert.equal((await admin("ads", staff, { ...imageOnly, targetUrl:"http://example.invalid" })).status, 400);
+  assert.equal((await admin("ads/" + ownId, staff, { ...imageOnly, status:"paused" }, "PATCH")).status, 200);
+  assert.equal((await list()).length, 1);
+  assert.equal((await admin("ads/" + ownId, staff, undefined, "DELETE")).status, 200);
+  console.log("PASS: image-only campaigns, optional links, publishing and owner isolation");
   const member = "team/users/" + user.id;
   assert.equal((await admin(member + "/roles", owner, {roleCode:"admin",enabled:true})).status, 403);
   assert.equal((await admin(member, owner, {status:"suspended"}, "PATCH")).status, 200);
