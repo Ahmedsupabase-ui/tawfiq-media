@@ -1,6 +1,5 @@
-# Efficient development
-
-- Start with targeted searches and relevant excerpts. Expand to callers, dependencies and tests as needed. Skip generated files, vendor code and large datasets unless relevant.
-- Reuse verified findings while current. Summarize long logs, preserve exit codes and inspect full details when needed.
-- Keep changes focused. Follow project conventions, review the diff and run targeted tests plus all required checks. Broaden validation for shared or risky changes.
-- Report changes, checks and unresolved risks briefly. Avoid repeating code or logs unless requested.
+# Working efficiently
+Vite and Cloudflare Workers. Check both worker entry points, npm test and npm run build for shared changes.
+- Consult PROJECT_MAP.md only as needed. Start with git status --short, scoped git diff (include staged and untracked work) and targeted searches. Expand to dependencies and tests as needed. Skip unrelated generated files and large data.
+- For noisy checks use bash .github/brief.sh <command> from root. Inspect full diagnostics when needed. Reuse results only for unchanged inputs and equivalent environments.
+- Keep edits focused. Review the diff, run required checks and broaden for risk. Report changes, verification and gaps briefly. Avoid duplicate deploys.
