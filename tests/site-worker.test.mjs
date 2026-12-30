@@ -28,3 +28,15 @@ assert.ok(xml.includes("news:publication_date")&&xml.includes("/article/test")&&
 assert.ok(doc.includes("twitter:image")&&doc.includes("article:published_time"));
 globalThis.fetch=original;
 console.log('PASS: real HTTP 404, article SEO metadata and safe structured data, sitemap, private-route noindex, API outage');
+for (const path of ['/admin','/admin/']) {
+  const response = await get(path);
+  const markup = await response.text();
+  assert.match(markup,/href="\/admin.webmanifest"/);
+  assert.match(markup,/apple-touch-icon" href="\/admin-192.png"/);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+}
+assert.match(await (await get('/')).text(),/href="\/site.webmanifest"/);
+const application=JSON.parse(fs.readFileSync(new URL('../public/admin.webmanifest', import.meta.url)));
+assert.equal(application.start_url,'/admin');
+assert.equal(application.display,'standalone');
+console.log('PASS admin install scope and public manifest separation');

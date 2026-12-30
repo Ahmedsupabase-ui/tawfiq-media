@@ -495,3 +495,36 @@
 }
 
 .cms-shortcuts button:only-child { grid-column: 1 / -1; }
+
+.admin-page { padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+.admin-page .admin-page-top { margin: 0 auto 10px; gap: 8px; flex-wrap: nowrap; }
+.admin-page-top.is-editor { width: min(1480px, 100%); }
+.admin-page-top .admin-theme, .admin-page-top .admin-back-link, .install-admin, .install-help header button {
+  display: inline-flex; justify-content: center; align-items: center; gap: 6px;
+  min-height: 44px; min-width: 44px; color: var(--accent); font-size: .93rem; font-weight: 600;
+}
+.install-admin { padding-inline: 14px; border-radius: 5px; background: var(--brand-navy); color: white; }
+.install-help { width: min(390px, calc(100% - 28px)); margin: auto; border: 1px solid var(--line); border-radius: 8px; padding: 0; color: var(--text); background: var(--surface); }
+.install-help::backdrop { background: rgb(5 11 38 / 55%); }
+.install-help > div { padding: 16px; }
+.install-help header { display: flex; align-items: center; justify-content: space-between; }
+.install-help h2 { font-size: 1.16rem; font-weight: 700; }
+.install-help ol { list-style: decimal; padding-inline-start: 22px; line-height: 1.8; }
+.install-help li { margin-block: 10px; }
+.install-help svg { display: inline; vertical-align: middle; }
+.install-help p { border-top: 1px solid var(--line); padding-block: 10px; font-size: .9rem; color: var(--muted); }
+.cms-shell .editor-nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 0; margin: 8px 0 12px; overflow: visible; }
+.cms-shell .editor-nav button { padding: 7px 1px; justify-content: center; min-height: 46px; font-weight: 600; font-size: .96rem; gap: 6px; }
+.cms-shell .editor-nav button.is-active { background: var(--surface); }
+#editor-more:not([hidden]) { display: grid; grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(auto-fit,minmax(126px,1fr)); padding: 6px; background: var(--surface); border-top: 1px solid var(--line); }
+#editor-more button { justify-content: flex-start; padding-inline: 6px; font-size: .88rem; }
+.editor-title { margin-block: 12px; font-weight: 700; }
+.editor-report { border-block-start: 1px solid var(--line); padding-block: 4px; }
+.editor-report summary { padding-block: 12px; color: var(--accent); font-weight: 600; cursor: pointer; }
+.cms-shell .quick-heading .admin-logo { display:none }
+@media (max-width: 600px) {
+  .cms-shell .editor-nav > button { flex-direction: column; gap: 3px; font-size: .84rem; }
+  .cms-shell .editor-nav { margin-top: 4px; }
+  .cms-shell .quick-post { margin-top: 0; padding: 12px; }
+  .cms-shortcuts button { font-size: .86rem; }
+}

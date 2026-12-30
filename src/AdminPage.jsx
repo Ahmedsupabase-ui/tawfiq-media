@@ -1,3 +1,4 @@
+import InstallAdmin from "./admin/InstallAdmin";
 import "./admin/admin.css";
 import { useEffect, useState } from "react";
 import { LockKeyhole, Sun, Moon, Eye, EyeOff } from "lucide-react";
@@ -163,7 +164,7 @@ export default function AdminPage({ theme, onThemeChange }) {
 
   return (
     <main className="admin-page" dir="rtl">
-      <div className="admin-page-top"><a href="/" className="admin-back-link">العودة إلى الموقع</a><button className="admin-theme" onClick={onThemeChange}>{theme === "dark" ? <Sun size={17}/> : <Moon size={17}/>} {theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن"}</button></div>
+      <div className={"admin-page-top" + (mode === "dashboard" ? " is-editor" : "")}><a href="/" className="admin-back-link">الموقع</a><InstallAdmin/><button aria-label={theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن"} className="admin-theme" onClick={onThemeChange}>{theme === "dark" ? <Sun size={17}/> : <Moon size={17}/>}</button></div>
       {mode !== "dashboard" ? (
         <>
 

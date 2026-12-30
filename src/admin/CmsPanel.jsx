@@ -6,7 +6,7 @@ import AdsManager from "./AdsManager.jsx";
 import AnalyticsPanel from "./AnalyticsPanel.jsx";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlertCircle, BookOpen, Eye, EyeOff, UserPlus, LayoutDashboard, Check, Copy, Facebook, Megaphone,
+  Menu, Activity, AlertCircle, BookOpen, Eye, EyeOff, UserPlus, LayoutDashboard, Check, Copy, Facebook, Megaphone,
   FileImage, ImagePlus, LogOut, Newspaper, Plus,
   RefreshCw, Save, Shield, Trash2, UploadCloud, Users, Video, X
 } from "lucide-react";
@@ -149,6 +149,7 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   const canManageAuthors = isAdmin || roles.includes("chief_editor");
   const canManageVideos = isPublisher || roles.some((role) => ["super_admin", "admin", "chief_editor", "editor", "journalist"].includes(role));
 
+  const [more, setMore] = useState(false);
   const [tab, setTab] = useState("overview");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -265,10 +266,17 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
     setFacebookSummary(history.summary||null);
   }
 
+  const primary = ["overview","articles","ads"];
+  function tabButton(item) {
+    const Icon = item.icon;
+    return <button key={item.id} className={tab === item.id ? "is-active" : ""}
+      aria-current={tab === item.id ? "page" : undefined}
+      onClick={() => {setMore(false); setTab(item.id);}}>
+      <Icon size={18}/>{item.label}
+    </button>;
+  }
   useEffect(() => {
-    if (tab === "users" || tab === "ads") {
-      document.querySelector(".cms-tabs .is-active")?.scrollIntoView({block: "start", inline: "center"});
-    }
+    if (tab !== "overview") document.querySelector(".cms-tabs")?.scrollIntoView({block:"nearest"});
   }, [tab]);
 
   async function refreshAll() {
@@ -566,41 +574,46 @@ export default function CmsPanel({ user, onLogout, mustChangePassword, onChangeP
   return (
     <section className="cms-shell" dir="rtl">
       <header className="cms-topbar">
-        <div className="cms-brand"><span className="admin-logo" role="img" aria-label="التوفيق ميديا" /><div><strong>مركز التحرير</strong><span>TAWFIQ MEDIA · CMS</span></div></div>
+        <div className="cms-brand"><span className="admin-logo" role="img" aria-label="التوفيق ميديا" /><div><strong>مركز التحرير</strong></div></div>
         <div className="cms-user"><span>{user?.display_name || user?.email}</span><small>{(roles.map((role) => ROLE_LABELS[role] || role)).join(" · ")}</small><button onClick={()=>{if(confirmDiscard()){clearRecovery();onLogout();}}} disabled={busy}><LogOut size={15} /> خروج</button></div>
       </header>
 
       {mustChangePassword && <div className="cms-alert cms-alert--warning"><AlertCircle size={18} /><span>يجب تغيير كلمة المرور قبل مواصلة استخدام لوحة الإدارة.</span><button onClick={onChangePassword}>تغيير كلمة المرور</button></div>}
 
-      {canPublish && tab === "overview" && <div className="cms-shortcuts">
-        {isSuperAdmin && <button className="cms-ghost-button" disabled={loading || busy} onClick={() => setTab("users")}><UserPlus size={17}/> إضافة حساب</button>}
-        <button className="cms-ghost-button" disabled={loading || busy} onClick={() => setTab("ads")}><Megaphone size={17}/> إضافة إعلان</button>
-      </div>}
-      {isPublisher && tab === "overview" && <button className="cms-ghost-button" disabled={busy} onClick={onChangePassword}>تغيير كلمة المرور</button>}
+      <nav className="cms-tabs editor-nav" aria-label="أقسام الإدارة">
+        {tabs.filter(t=>primary.includes(t.id)).map(tabButton)}
+        <button className={!primary.includes(tab) || more ? "is-active" : ""} aria-expanded={more}
+          aria-controls="editor-more" onClick={()=>setMore(!more)}><Menu size={18}/>المزيد</button>
+        <div id="editor-more" hidden={!more}>{tabs.filter(t=>!primary.includes(t.id)).map(tabButton)}</div>
+      </nav>
+      {!primary.includes(tab) && !more && <h2 className="editor-title">{tabs.find(t=>t.id===tab)?.label}</h2>}
       {canPublish && <div hidden={tab !== "overview"}>
         <QuickPost userId={user.id} categories={categories} busy={busy} setBusy={setBusy}
           onPublished={() => { setArticleQuery(""); setArticleStatus(""); setArticleOffset(0);
             Promise.allSettled([loadArticles(0,"",""), loadMedia(), loadVideos(), ...(isSuperAdmin ? [loadAudit()] : [])]);
           }} />
-        <Storage bytes={counts?.bytes}/>
       </div>}
-      {tab !== "ads" && <>
-      <div className="cms-welcome"><div><span className="cms-eyebrow">إدارة المنصة</span><h1>لوحة التحكم</h1><p>تحرير المحتوى ومتابعة النشر والوسائط والطاقم الصحفي.</p></div><button className="cms-refresh" onClick={refreshAll} disabled={loading || busy}><RefreshCw size={16} /> تحديث البيانات</button></div>
-
+      {tab === "overview" && <>
+        <div className="cms-shortcuts">
+          {isSuperAdmin && <button className="cms-ghost-button" disabled={loading || busy} onClick={()=>setTab("users")}><UserPlus size={17}/> إضافة حساب</button>}
+          {canPublish && <button className="cms-ghost-button" disabled={loading || busy} onClick={()=>setTab("ads")}><Megaphone size={17}/> إضافة إعلان</button>}
+          {isPublisher && <button className="cms-ghost-button" disabled={busy} onClick={onChangePassword}>تغيير كلمة المرور</button>}
+        </div>
+        <details className="editor-report"><summary>ملخص النشر والتخزين</summary>
       <div className="cms-stats">{stats.map((item) => { const Icon = item.icon; return <div className="cms-stat" key={item.label}><span><Icon size={17} /></span><strong>{item.value}</strong><small>{item.label}</small></div>; })}</div>
-
+          {canPublish && <Storage bytes={counts?.bytes}/>}
+          <button className="cms-ghost-button" onClick={refreshAll} disabled={busy || loading}><RefreshCw size={16}/> تحديث البيانات</button>
+        </details>
       </>}
-      <nav className="cms-tabs" aria-label="أقسام الإدارة">{tabs.map((item) => { const Icon = item.icon; return <button key={item.id} className={tab === item.id ? "is-active" : ""} aria-current={tab===item.id?"page":undefined} onClick={() => setTab(item.id)}><Icon size={17} /> {item.label}</button>; })}</nav>
-
       {error && <div className="cms-alert cms-alert--error" role="alert"><AlertCircle size={17} /> {error}<button onClick={() => setError("")}><X size={15} /></button></div>}
       {notice && <div className="cms-alert cms-alert--success" role="status"><Check size={17} /> {notice}<button onClick={() => setNotice("")}><X size={15} /></button></div>}
       {loading ? <div className="cms-loading"><span className="admin-spinner" /> جارٍ تحميل بيانات لوحة الإدارة…</div> : null}
 
       {recovery&&<div className="cms-alert cms-alert--warning" role="status">توجد مسودة محلية غير محفوظة على الخادم.<button onClick={restoreDraft}>استعادة</button><button onClick={clearRecovery}>تجاهل</button></div>}
-      {!loading&&tab==="overview"&&<div className="cms-content-grid">
-        <section className="cms-panel"><div className="cms-panel-heading"><h2>التحرير والنشر</h2></div><p className="cms-hint">تُحتسب الإحصائيات أعلاه من الأرشيف الكامل.</p><div className="cms-form-actions"><button className="cms-primary-button" onClick={()=>setTab("articles")}><Plus size={17}/> إنشاء أو تحرير خبر</button><button className="cms-ghost-button" onClick={()=>setTab("categories")}>الأقسام</button></div></section>
+      {!loading&&tab==="overview"&&<details className="editor-report"><summary>أدوات التحرير والتكامل</summary><div className="cms-content-grid">
+        <section className="cms-panel"><div className="cms-panel-heading"><h2>التحرير والنشر</h2></div><p className="cms-hint">لإضافة ترجمة فرنسية أو تعديل خبر منشور، افتح المقالات.</p><div className="cms-form-actions"><button className="cms-primary-button" onClick={()=>setTab("articles")}><Plus size={17}/> إنشاء أو تحرير خبر</button><button className="cms-ghost-button" onClick={()=>setTab("categories")}>الأقسام</button></div></section>
         {isSuperAdmin&&<section className="cms-panel"><div className="cms-panel-heading"><h2>تكامل Facebook</h2></div><p>{facebook?facebook.connected?"متصل":"غير متصل":"لم تُحمّل حالة الاتصال"}</p><p>المنشورات المستوردة: {facebookSummary?.imported??"—"} · فشل: {facebookSummary?.failed??"—"}</p><p>آخر استيراد ناجح: {facebookSummary?.last_success||"لم يسجل بعد"}</p><button className="cms-ghost-button" onClick={()=>setTab("facebook")}>سجل الاستيراد</button></section>}
-      </div>}
+      </div></details>}
       {!loading&&tab==="categories"&&<section className="cms-panel"><div className="cms-panel-heading"><h2>الأقسام الحالية ({categories.length})</h2></div>{categories.length?categories.map(c=><div className="cms-audit-row" key={c.id}><strong>{c.name_ar}</strong><span lang="fr" dir="ltr">{c.name_fr}</span><code dir="ltr">{c.slug}</code></div>):<p className="cms-empty">لا توجد أقسام متاحة.</p>}</section>}
       {!loading&&tab==="audit"&&isSuperAdmin&&<section className="cms-panel"><div className="cms-panel-heading"><h2>آخر 50 عملية</h2><button className="cms-ghost-button" onClick={()=>loadAudit().catch(e=>setError(explainError(e)))}>تحديث</button></div>{audit.length?audit.map((log,i)=><div className="cms-audit-row" key={i}><strong dir="ltr">{log.action}</strong><span>{log.entity_type}</span><small dir="ltr">{log.created_at}</small></div>):<p className="cms-empty">لا توجد عمليات مسجلة.</p>}</section>}
       {!loading && tab === "articles" && (

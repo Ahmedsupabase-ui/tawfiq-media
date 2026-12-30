@@ -35,9 +35,41 @@ async function setup(width,theme,role='super_admin'){
  });
  const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto('http://localhost:5173/admin');await p.locator('.cms-shell').waitFor();await p.locator('.cms-loading').waitFor({state:'hidden'});await p.evaluate(()=>document.fonts.ready);return {c,p};
 }
+for(const device of ['iPhone','Android','standalone']){
+ const {p,c}=await setup(320,'light','publisher');
+ await c.addInitScript(device=>{
+   Object.defineProperty(navigator,'userAgent',{value:device});
+   if(device==='standalone') Object.defineProperty(navigator,'standalone',{value:true});
+ },device);
+ await p.reload();
+ await p.waitForSelector('.cms-shell');
+ const install=p.getByRole('button',{name:'تثبيت كتطبيق'});
+ if(device==='standalone')assert.equal(await install.count(),0);
+ else {
+   await install.click();
+   const instructions=p.getByRole('dialog');
+   assert.ok((await instructions.innerText()).includes(device==='iPhone'?'Safari':'Chrome'));
+   assert.equal(await instructions.evaluate(el=>el.scrollWidth>el.clientWidth),false);
+   await p.keyboard.press('Escape');
+   if(device==='Android'){
+     await p.evaluate(()=>{
+       const event=new Event('beforeinstallprompt',{cancelable:true});
+       event.prompt=()=>{document.body.dataset.prompt='called'};
+       event.userChoice=Promise.resolve({outcome:'accepted'});
+       window.dispatchEvent(event);
+     });
+     await install.click();
+     await install.waitFor({state:'hidden'});
+     assert.equal(await p.locator('body').getAttribute('data-prompt'),'called');
+   }
+ }
+ await c.close();
+}
+console.log('PASS install help, simulated Android prompt, iPhone and standalone states');
 for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
  const {c,p}=await setup(width,theme);
  for(const name of ['نظرة عامة','المقالات','الأقسام','الفيديوهات','مكتبة الوسائط','الطاقم الصحفي','حسابات الفريق','فيسبوك','الإعلانات','الإحصائيات','سجل العمليات']){
+   if(!['نظرة عامة','المقالات','الإعلانات'].includes(name))await p.getByRole('button',{name:'المزيد',exact:true}).click();
    await p.getByRole('navigation',{name:'أقسام الإدارة'}).getByRole('button',{name,exact:true}).click();
    const overflow=await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
    logs.push({width,theme,name,overflow});if(overflow)console.log('OVERFLOW',width,theme,name);
@@ -59,6 +91,7 @@ assert.equal(await p.getByLabel('العنوان بالعربية').inputValue(),
 assert.equal(await p.getByLabel('نص المقال بالعربية').inputValue(),'مسودة للاختبار لا ترسل إلى الخادم');
 await p.getByRole('button',{name:'الوضع الفاتح'}).click();assert.equal(await p.locator('html').getAttribute('data-theme'),'light');await c.close();
 const media=await setup(390,'light');
+await media.p.getByRole('button',{name:'المزيد',exact:true}).click();
 await media.p.getByRole('navigation',{name:'أقسام الإدارة'}).getByRole('button',{name:'مكتبة الوسائط',exact:true}).click();
 const sample=await media.p.evaluate(()=>{
  const canvas=document.createElement('canvas')
@@ -105,6 +138,7 @@ await quick.c.close();
 console.log('PASS: quick post preview, remove, publish and reset');
 const limited=await setup(390,'light','journalist');
 assert.equal(await limited.p.locator('.quick-post').count(),0);
+await limited.p.getByRole('button',{name:'المزيد',exact:true}).click();
 assert.equal(await limited.p.getByRole('button',{name:'حسابات الفريق'}).count(),0);
 assert.equal(await limited.p.getByRole('navigation',{name:'أقسام الإدارة'}).getByRole('button',{name:'فيسبوك',exact:true}).count(),0);
 await limited.c.close();

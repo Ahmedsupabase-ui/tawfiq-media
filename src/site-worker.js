@@ -92,7 +92,13 @@ export default {
       const headers=new Headers(shell.headers);
       headers.delete("Content-Length");headers.delete("ETag");headers.delete("Content-Encoding");
       headers.set("Cache-Control",path==="/admin"||status!==200?"no-store":"public, max-age=60");
-      return new Response(request.method==="HEAD"?null:rewriteMetadata(await shell.text(),meta),{status,headers});
+      if (request.method === "HEAD") return new Response(null,{status,headers});
+      let html = rewriteMetadata(await shell.text(),meta);
+      if (path === "/admin") {
+        html = html.replace('href="/site.webmanifest"', 'href="/admin.webmanifest"')
+          .replace(/<link rel="apple-touch-icon"[^>]*>/, '<link rel="apple-touch-icon" href="/admin-192.png"><meta name="apple-mobile-web-app-title" content="التحرير"><meta name="apple-mobile-web-app-capable" content="yes">');
+      }
+      return new Response(html,{status,headers});
     }catch{return unavailable()}
   }
 };
