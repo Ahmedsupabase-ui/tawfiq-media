@@ -162,9 +162,9 @@ export async function moviePart(env, request, user, send, validate) {
   const transfer = bucket.resumeMultipartUpload(row.object_key, row.transfer);
   let next = Object.keys(parts).length + 1;
   if (next === part) {
-    parts[part] = await transfer.uploadPart(part, file.stream());
+    parts[part] = await transfer.uploadPart(part, await file.arrayBuffer());
     await db
-      .prepare("UPDATE movie_uploads SET parts=? WHERE id=? AND owner=?")
+      .prepare("UPDATE movie_uploads SET parts=?,created_at=CURRENT_TIMESTAMP WHERE id=? AND owner=?")
       .bind(JSON.stringify(parts), id, user)
       .run();
     next++;
@@ -174,7 +174,7 @@ export async function moviePart(env, request, user, send, validate) {
     const result = existing || (await transfer.complete(Object.values(parts)));
     if (result.size !== size) return send({ error: "restart_movie" }, 409);
     await db
-      .prepare("UPDATE movie_uploads SET ready=1 WHERE id=? AND owner=?")
+      .prepare("UPDATE movie_uploads SET ready=1,created_at=CURRENT_TIMESTAMP WHERE id=? AND owner=?")
       .bind(id, user)
       .run();
   }

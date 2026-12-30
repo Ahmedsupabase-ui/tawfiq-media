@@ -74,6 +74,7 @@ function post({
   body = text,
   requestId = randomUUID(),
   file,
+  movieId,
   source = origin,
   cookie = token,
 } = {}) {
@@ -83,6 +84,7 @@ function post({
   if (category) form.set("category", category);
   for (const photo of photos) form.append("photos", photo);
   if (file) form.set("file", file);
+  if (movieId) form.set("movieId", movieId);
   return worker.fetch(
     new Request("https://api.tawfiq-media.net/api/admin/quick-post", {
       method: "POST",
@@ -159,5 +161,64 @@ assert.deepEqual(
 );
 assert.equal(db.prepare("SELECT COUNT(*) n FROM pending_photos").get().n, 1);
 console.log("PASS: 300 ordered photos, album ownership, limits, section override and Arabic matching");
+
+// Strict R2 multipart double: uploadPart rejects unknown-length streams.
+db.exec(readFileSync(new URL("../migrations/0007_newsroom.sql", import.meta.url), "utf8"));
+const uploaded = new Map();
+let calls = 0, failPart = false;
+env.MEDIA_BUCKET.createMultipartUpload = async key => {
+  uploaded.set(key, new Map());
+  return {uploadId:key,abort:async()=>uploaded.delete(key)};
+};
+env.MEDIA_BUCKET.resumeMultipartUpload = key => ({
+  async uploadPart(part, data) {
+    assert.ok(data instanceof ArrayBuffer);
+    calls++;
+    if(failPart){failPart=false;throw new Error("simulated disconnected R2");}
+    uploaded.get(key).set(part,Buffer.from(data));
+    return {partNumber:part,etag:String(part)};
+  },
+  async complete(parts) {
+    const data=Buffer.concat(parts.map(p=>uploaded.get(key).get(p.partNumber)));
+    objects.set(key,data);
+    return {size:data.length};
+  }
+});
+env.MEDIA_BUCKET.head = async key=>objects.has(key)?{size:objects.get(key).byteLength}:null;
+const CHUNK=5*1024*1024;
+for (const mb of [11.1,25,39]) {
+  const size=Math.round(mb*1048576);
+  const fixture=process.env.TM_VIDEO_FIXTURES
+    ? readFileSync(process.env.TM_VIDEO_FIXTURES+"/"+mb+".mp4")
+    : Buffer.concat([Buffer.from([0,0,0,8]),Buffer.from("free"),Buffer.from([0,0,0,20]),Buffer.from("ftypheic0000isom"),Buffer.alloc(size-28)]);
+  const id=randomUUID(), requestId=randomUUID();
+  async function part(n) {
+    const form=new FormData();
+    form.set("id",id);form.set("size",String(size));form.set("part",String(n));
+    form.set("file",new File([fixture.subarray((n-1)*CHUNK,n*CHUNK)],"fixture.mp4",{type:"video/mp4"}));
+    return worker.fetch(new Request("https://api.tawfiq-media.net/api/admin/movie-part",{method:"POST",headers:{Origin:origin,Cookie:"__Host-tm_session="+token},body:form}),env);
+  }
+  assert.equal((await part(2)).status,409);
+  assert.equal((await (await part(1)).json()).next,2);
+  const firstCalls=calls;
+  assert.equal((await (await part(1)).json()).next,2);
+  assert.equal(calls,firstCalls);
+  failPart=true;
+  assert.equal((await part(2)).status,503);
+  for(let n=2;n<=Math.ceil(size/CHUNK);n++) {
+    const response=await part(n);
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).next,n+1);
+  }
+  assert.equal((await (await part(Math.ceil(size/CHUNK))).json()).next,Math.ceil(size/CHUNK)+1);
+  const staged=db.prepare("SELECT * FROM movie_uploads WHERE id=?").get(id);
+  assert.equal(staged.ready,1);
+  assert.equal(createHash("sha256").update(objects.get(staged.object_key)).digest("hex"),createHash("sha256").update(fixture).digest("hex"));
+  assert.equal((await post({requestId,movieId:id})).status,201);
+  assert.equal((await post({requestId,movieId:id})).status,200);
+  assert.equal(db.prepare("SELECT count(*) n FROM articles WHERE id=?").get(requestId).n,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM movie_uploads WHERE id=?").get(id).n,0);
+  console.log("PASS multipart "+mb+" MiB: interruption, retry, checksum, idempotent publication");
+}
 db.close();
 console.log("PASS: quick publish permissions, text and media, duplicate retry, rollback and file cleanup");

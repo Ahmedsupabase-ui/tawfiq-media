@@ -8,7 +8,7 @@ export function upload(path, data, progress, signal) {
     xhr.open("POST", API_BASE + path);
     xhr.withCredentials = true;
     xhr.responseType = "json";
-    xhr.timeout = 20 * 60 * 1000;
+    xhr.timeout = 5 * 60 * 1000;
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) progress(e.loaded / e.total);
     };
@@ -20,15 +20,36 @@ export function upload(path, data, progress, signal) {
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300 && xhr.response?.ok)
         resolve(xhr.response);
-      else reject(new Error(xhr.response?.error || "upload_failed"));
+      else reject(new Error(xhr.response?.error || (xhr.status >= 500 ? "network" : "upload_failed")));
     };
     const abort = () => xhr.abort();
     if (signal?.aborted) return reject(new Error("paused"));
     signal?.addEventListener("abort", abort, { once: true });
     xhr.onloadend = () => signal?.removeEventListener("abort", abort);
     xhr.onabort = () => reject(new Error("paused"));
-    xhr.send(data);
+    try { xhr.send(data); } catch { signal?.removeEventListener("abort", abort); reject(new Error("network")); }
   });
+}
+
+// Retrying a part or final publish uses the same id. Never advance the
+// checkpoint until the server acknowledges it.
+export async function retryUpload(path, data, progress, signal, waiting = () => {}) {
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) throw new Error("paused");
+    try { return await upload(path, data, progress, signal); }
+    catch (error) {
+      if (signal?.aborted || attempt >= 4 || !["network","upload_failed"].includes(error.message)) throw error;
+      waiting();
+      await new Promise((resolve, reject) => {
+        const stop = () => { clearTimeout(timer); reject(new Error("paused")); };
+        const timer = setTimeout(() => {
+          signal?.removeEventListener("abort", stop);
+          resolve();
+        }, Math.min(8000, 800 * 2 ** attempt));
+        signal?.addEventListener("abort", stop, {once:true});
+      });
+    }
+  }
 }
 
 // At most two files are decoded or transmitted at once. Reuse completed uploads on retry.
@@ -95,9 +116,10 @@ export async function uploadAlbum(photos, update, signal, checkpoint) {
 }
 
 export const chunkSize = 5 * 1024 * 1024;
-export async function uploadMovie(file, id, update, signal, start) {
+export async function uploadMovie(file, id, update, signal, start, waiting) {
   const total = Math.ceil(file.size / chunkSize);
   let part = start || 1;
+  let noProgress = 0;
   while (part <= total) {
     const body = new FormData();
     body.set("id", id);
@@ -106,7 +128,7 @@ export async function uploadMovie(file, id, update, signal, start) {
     const offset = (part - 1) * chunkSize;
     const piece = file.slice(offset, offset + chunkSize, file.type);
     body.set("file", piece, file.name);
-    const result = await upload(
+    const result = await retryUpload(
       "/api/admin/movie-part",
       body,
       (fraction) =>
@@ -115,6 +137,7 @@ export async function uploadMovie(file, id, update, signal, start) {
           part,
         ),
       signal,
+      waiting,
     );
     if (
       !Number.isInteger(result.next) ||
@@ -122,6 +145,8 @@ export async function uploadMovie(file, id, update, signal, start) {
       result.next > total + 1
     )
       throw new Error("upload_failed");
+    if (result.next <= part && ++noProgress > 3) throw new Error("restart_movie");
+    if (result.next > part) noProgress = 0;
     part = result.next;
     update(
       Math.floor(

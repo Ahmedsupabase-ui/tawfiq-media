@@ -20,7 +20,7 @@ import {
 import { optimizePhoto } from "./optimizePhoto";
 import { Assistant, ReaderPreview } from "./PostReview";
 import { draftStore, fingerprint, thumbnail } from "./localDraft";
-import { upload, uploadAlbum, uploadMovie, chunkSize } from "./postUpload";
+import { retryUpload, uploadAlbum, uploadMovie, chunkSize } from "./postUpload";
 const problems = {
   restart_movie: "انتهت مهلة أجزاء الفيديو. اضغط النشر لإعادة الرفع.",
   paused: "توقف الرفع. يمكنك المتابعة أو تعديل المسودة.",
@@ -151,6 +151,7 @@ function Progress({ state, total, skip, pause, cancel }) {
     album: "ضغط ورفع الصور · " + state.done + " من " + total,
     encode: "ضغط الفيديو على جهازك",
     movie: "رفع أجزاء الفيديو",
+    retry: "انقطع الاتصال · جارٍ إعادة المحاولة",
     upload: "رفع المنشور",
     save: "حفظ الخبر على الموقع",
   };
@@ -170,7 +171,7 @@ function Progress({ state, total, skip, pause, cancel }) {
         aria-label={labels[state.stage]}
       />
       <small>أبقِ الصفحة مفتوحة حتى يكتمل النشر.</small>
-      {!["save", "upload"].includes(state.stage) && (
+      {state.stage !== "save" && (
         <div>
           <button type="button" onClick={pause}>
             إيقاف مؤقت
@@ -202,6 +203,9 @@ export default function QuickPost({
   const [movie, setMovie] = useState(null);
   const [movieURL, setMovieURL] = useState("");
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [missingAttachments, setMissingAttachments] = useState(false);
+  const [loadingMovie, setLoadingMovie] = useState(false);
+  const [attemptPreview,setAttemptPreview] = useState(0);
   const [category, setCategory] = useState("");
   const [error, setError] = useState("");
   const [published, setPublished] = useState(null);
@@ -249,6 +253,7 @@ export default function QuickPost({
     photos,
     movie,
     movieId: movieId.current,
+    partial: missingAttachments,
   };
   function save() {
     clearTimeout(timer.current);
@@ -266,8 +271,10 @@ export default function QuickPost({
           setStatus("");
           return;
         }
-        await store.save(data);
-        setStatus("حُفظت المسودة على هذا الجهاز");
+        const result = await store.save(data);
+        setStatus(result?.partial
+          ? "حُفظ النص فقط. تعذر حفظ المرفقات على الجهاز؛ أبقِ الصفحة مفتوحة."
+          : "حُفظت المسودة على هذا الجهاز");
       })
       .catch(() => setStatus("تعذر الحفظ على الجهاز. أبقِ الصفحة مفتوحة."));
     return queue.current;
@@ -290,7 +297,8 @@ export default function QuickPost({
         requestId.current = d.requestId;
         transfer.current = d.transfer || {};
         setResume(Boolean(d.requestId));
-        setStatus("استُعيدت المسودة");
+        setStatus(d.partial ? "استُعيد النص. أعد اختيار المرفقات التي لم تُحفظ." : "استُعيدت المسودة");
+        setMissingAttachments(Boolean(d.partial));
       })
       .catch(() => setStatus("تعذرت استعادة المسودة المحلية"))
       .finally(() => {
@@ -303,6 +311,7 @@ export default function QuickPost({
   }, [store]);
   useEffect(() => {
     if (!ready) return;
+    if (text || movie || photos.length) setStatus("جارٍ حفظ المسودة على هذا الجهاز…");
     const flush = () => {
       if (document.hidden) save();
     };
@@ -314,6 +323,7 @@ export default function QuickPost({
     };
   }, [
     ready,
+    missingAttachments,
     breaking,
     text,
     title,
@@ -331,6 +341,7 @@ export default function QuickPost({
     setPhotos(list);
   }
   function discard() {
+    setMissingAttachments(false);
     setBreaking(false);
     setText("");
     setTitle(null);
@@ -360,6 +371,7 @@ export default function QuickPost({
       return;
     }
     const local = URL.createObjectURL(movie);
+    setPreviewFailed(false);
     setMovieURL(local);
     return () => URL.revokeObjectURL(local);
   }, [movie]);
@@ -380,12 +392,15 @@ export default function QuickPost({
     setResume(false);
     requestId.current = "";
   }
-  function choose(event) {
+  async function choose(event) {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
     if (!files.length) return;
     if (event.target === movieInput.current) {
-      const file = files[0];
+      let file = files[0];
+      const suffix=file.name.split(".").pop()?.toLowerCase();
+      const type=({"mp4":"video/mp4","m4v":"video/mp4","mov":"video/quicktime","webm":"video/webm"})[suffix];
+      if (!VIDEO_TYPES.has(file.type) && type) file = new File([file],file.name,{type,lastModified:file.lastModified});
       if (!VIDEO_TYPES.has(file.type) || !file.size) {
         setError(problems.invalid_attachment);
         return;
@@ -394,9 +409,19 @@ export default function QuickPost({
         setError("اختر فيديو لا يتجاوز 120 ميغابايت قبل الضغط.");
         return;
       }
+      setLoadingMovie(true);
+      try {
+        // Android content providers may invalidate picker-backed files once
+        // the activity closes. Read a stable copy before editing or saving.
+        file = new File([await file.arrayBuffer()],file.name,{type:file.type,lastModified:file.lastModified});
+      } catch {
+        setError("تعذر قراءة الفيديو. أعد اختياره من ذاكرة الهاتف.");
+        return;
+      } finally { setLoadingMovie(false); }
       edit();
       movieId.current = crypto.randomUUID();
       transfer.current = {};
+      setStatus("جارٍ حفظ المسودة على هذا الجهاز…");
       setMovie(file);
       setPreviewFailed(false);
       return;
@@ -426,7 +451,7 @@ export default function QuickPost({
   }
   async function publish(event) {
     event.preventDefault();
-    if (!meta || busy || posting || !ready || checking) return;
+    if (!meta || busy || posting || !ready || checking || loadingMovie || missingAttachments) return;
     if (breaking && !window.confirm("نشر الخبر كعاجل وإرسال إشعار للمشتركين؟"))
       return;
     const ctrl = new AbortController();
@@ -501,7 +526,7 @@ export default function QuickPost({
           !transfer.current.id &&
           "VideoEncoder" in window &&
           "VideoDecoder" in window &&
-          movie.size > 1024 * 1024
+          (previewFailed || movie.size > 1024 * 1024)
         ) {
           const abort = new AbortController();
           controller.current = abort;
@@ -513,6 +538,7 @@ export default function QuickPost({
                 movie,
                 (percent) => setState({ stage: "encode", percent }),
                 abort.signal,
+                previewFailed,
               );
           } catch {
             encoded = movie;
@@ -546,6 +572,7 @@ export default function QuickPost({
             },
             ctrl.signal,
             transfer.current.next,
+            () => setState({ stage: "retry" }),
           );
           data.set("movieId", transfer.current.id);
         } else data.set("file", encoded);
@@ -577,12 +604,13 @@ export default function QuickPost({
       guard();
       await save();
       setState({ stage: "upload", percent: 0 });
-      const result = await upload("/api/admin/quick-post", data, (fraction) =>
+      const result = await retryUpload("/api/admin/quick-post", data, (fraction) =>
         setState(
           fraction === 1
             ? { stage: "save" }
             : { stage: "upload", percent: Math.floor(fraction * 100) },
         ),
+        ctrl.signal, () => setState({ stage: "retry" }),
       );
       if (!result.slug) throw new Error("post_failed");
       try {
@@ -729,18 +757,18 @@ export default function QuickPost({
         <div className="quick-preview">
           {previewFailed ? (
             <p className="cms-hint">
-              تعذرت معاينة الفيديو على هذا الجهاز. تأكد من الصيغة أو اختر فيديو
-              MP4 متوافقًا.
+              المعاينة غير متاحة على هذا الجهاز. سنحاول تجهيز الفيديو عند النشر.
+              <button type="button" onClick={() => {setPreviewFailed(false);setAttemptPreview(n => n+1);}}>إعادة المعاينة</button>
             </p>
           ) : (
             <video
-              key={movieURL}
+              key={movieURL+attemptPreview}
               src={movieURL}
               ref={video}
               onError={() => setPreviewFailed(true)}
               playsInline
               controls
-              preload="auto"
+              preload="metadata"
               aria-label="معاينة الفيديو"
             />
           )}
@@ -816,7 +844,7 @@ export default function QuickPost({
         type="file"
         ref={movieInput}
         hidden
-        accept={[...VIDEO_TYPES.keys()].join(",")}
+        accept={[...VIDEO_TYPES.keys(),".mp4",".mov",".m4v",".webm"].join(",")}
         onChange={choose}
         disabled={posting}
       />
@@ -899,14 +927,14 @@ export default function QuickPost({
             <ImagePlus size={19} />
             صور
           </button>
-          <button type="button" onClick={() => movieInput.current.click()}>
+          <button type="button" disabled={loadingMovie} onClick={() => movieInput.current.click()}>
             <Video size={20} />
-            فيديو
+            {loadingMovie ? "جاري قراءة الفيديو…" : "فيديو"}
           </button>
           <button
             type="submit"
             className="cms-primary-button"
-            disabled={!meta || busy}
+            disabled={!meta || busy || loadingMovie || missingAttachments}
           >
             <Send size={16} />
             {resume ? "متابعة" : "نشر"}
@@ -924,6 +952,12 @@ export default function QuickPost({
           >
             مسح
           </button>
+        </div>
+      )}
+      {missingAttachments && (
+        <div className="draft-status" role="alert">
+          <small>تعذر استعادة بعض المرفقات. أعد اختيارها ثم أكّد أن المنشور جاهز.</small>
+          <button type="button" onClick={() => {if(window.confirm("هل تأكدت من المرفقات؟")) {setMissingAttachments(false); edit();}}}>تأكيد المرفقات</button>
         </div>
       )}
       {error && (

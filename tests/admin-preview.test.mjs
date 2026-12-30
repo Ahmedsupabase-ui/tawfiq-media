@@ -136,6 +136,35 @@ assert.equal(await body.inputValue(),'');
 assert.equal(await quickForm.locator('img').count(),0);
 await quick.c.close();
 console.log('PASS: quick post preview, remove, publish and reset');
+if(process.env.TM_VIDEO_FIXTURES){
+ const {p,c}=await setup(390,'light','publisher');
+ const form=p.locator('.quick-post');
+ const file=path.join(process.env.TM_VIDEO_FIXTURES,'11.1.mp4');
+ await c.addInitScript(()=>{delete window.VideoEncoder;delete window.VideoDecoder});
+ await p.reload();await p.locator('.quick-post #quick-body').waitFor();
+ await form.locator('#quick-body').fill('اختبار محلي لرفع الفيديو واستعادة المسودة');
+ await form.locator('input[type=file]').last().setInputFiles(file);
+ await form.getByText(/11.1 MB/).waitFor();
+ await p.waitForFunction(()=>document.querySelector('.quick-preview video')?.videoWidth>0);
+ await form.getByText('حُفظت المسودة على هذا الجهاز').waitFor();
+ await p.reload();
+ await form.getByText(/11.1 MB/).waitFor();
+ assert.equal(await form.locator('#quick-body').inputValue(),'اختبار محلي لرفع الفيديو واستعادة المسودة');
+ await p.waitForFunction(()=>document.querySelector('.quick-preview video')?.videoWidth>0);
+ const sequence=[];
+ await c.route('https://api.tawfiq-media.net/api/admin/movie-part',async r=>{
+   if(r.request().method()==='OPTIONS')return r.fallback();
+   const n=Number(r.request().postDataBuffer().toString('latin1').match(/name="part"\r\n\r\n(\d+)/)[1]);
+   sequence.push(n);
+   if(sequence.length===2)return r.abort('failed');
+   await r.fulfill({json:{ok:true,next:n+1},headers:{'Access-Control-Allow-Origin':'http://localhost:5173','Access-Control-Allow-Credentials':'true'}});
+ });
+ await form.getByRole('button',{name:'نشر',exact:true}).click();
+ await form.getByRole('link',{name:'عرض الخبر'}).waitFor({timeout:60000});
+ assert.deepEqual(sequence,[1,2,2,3]);
+ await c.close();
+ console.log('PASS real 11.1 MiB MP4 preview, IndexedDB reload, interrupted upload and automatic part retry');
+}
 const limited=await setup(390,'light','journalist');
 assert.equal(await limited.p.locator('.quick-post').count(),0);
 await limited.p.getByRole('button',{name:'المزيد',exact:true}).click();

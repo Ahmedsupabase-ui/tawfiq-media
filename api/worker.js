@@ -221,14 +221,32 @@ function cleanString(value, maxLength) {
 async function postAsset(file, poster = false) {
   if (!file || typeof file.slice !== "function" || fileProblem(file)) return null;
   const ext = VIDEO_TYPES.get(file.type);
-  const bytes = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+  const bytes = new Uint8Array(await file.slice(0, ext ? 4096 : 64).arrayBuffer());
   if (ext) {
     if (poster) return null;
     const header = String.fromCharCode(...bytes);
     if (ext === "webm") {
       if (bytes[0] !== 0x1a || bytes[1] !== 0x45 || bytes[2] !== 0xdf || bytes[3] !== 0xa3 || !header.includes("webm")) return null;
-    } else if (bytes.length < 16 || header.slice(4, 8) !== "ftyp" ||
-        !/^(isom|iso[2-9]|mp4[12]|avc1|M4V |qt  |dash|MSNV|3gp.)$/.test(header.slice(8, 12))) return null;
+    } else {
+      // ISO BMFF may contain a leading free/skip/wide box, and compatible brands
+      // can identify MP4 even if its major brand is different (e.g. HEVC).
+      const view = new DataView(bytes.buffer);
+      let offset = 0, valid = false;
+      const brand = /^(isom|iso[2-9]|mp4[12]|avc1|hvc1|hev1|M4V |qt  |dash|MSNV|3gp.|cmf[cs]|av01|mp71)$/;
+      while (offset + 16 <= bytes.length) {
+        const size = view.getUint32(offset);
+        const kind = header.slice(offset + 4, offset + 8);
+        if (size < 8 || size > bytes.length - offset) break;
+        if (kind === "ftyp" && size >= 16) {
+          valid = brand.test(header.slice(offset + 8, offset + 12));
+          for (let n = offset + 16; n + 4 <= offset + size; n += 4) valid ||= brand.test(header.slice(n,n+4));
+          break;
+        }
+        if (!["free","skip","wide"].includes(kind)) break;
+        offset += size;
+      }
+      if (!valid) return null;
+    }
   } else if (!hasValidImageSignature(file.type, bytes)) return null;
   const id = crypto.randomUUID();
   return { file, id, video: Boolean(ext), key: "editorial/" + id + "." + (ext || safeFileExtension(file.type)) };
@@ -259,7 +277,7 @@ async function stagePhoto(request, env, origin, ctx) {
   if (form.get("first") === "1") ctx?.waitUntil(collectExpiredPhotos(env));
   const prior = () => env.DB.prepare("SELECT object_key FROM pending_photos WHERE id=? AND owner_id=?").bind(id,staff.user.id).first();
   if (await prior()) return json({ok:true,id},200,origin);
-  await env.MEDIA_BUCKET.put(item.key,file.stream(),{httpMetadata:{contentType:file.type}});
+  await env.MEDIA_BUCKET.put(item.key,await file.arrayBuffer(),{httpMetadata:{contentType:file.type}});
   try {
     await env.DB.prepare(
       "INSERT INTO pending_photos (id,owner_id,object_key,original_name,content_type,size_bytes) VALUES (?,?,?,?,?,?)"
@@ -375,7 +393,7 @@ async function quickPublish(request, env, origin) {
   // Use different object keys per attempt. A retried request can never overwrite the winning upload.
   try {
     for (const item of assets) {
-      if(!item.staged) await env.MEDIA_BUCKET.put(item.key, item.file.stream(), { httpMetadata: { contentType: item.file.type } });
+      if(!item.staged) await env.MEDIA_BUCKET.put(item.key, await item.file.arrayBuffer(), { httpMetadata: { contentType: item.file.type } });
     }
     await env.DB.batch(statements);
   } catch {

@@ -10,7 +10,7 @@ import {
   Conversion,
 } from "mediabunny";
 
-export async function encodeMovie(file, update, signal) {
+export async function encodeMovie(file, update, signal, compatible = false) {
   const input = new Input({
     source: new BlobSource(file),
     formats: ALL_FORMATS,
@@ -28,7 +28,7 @@ export async function encodeMovie(file, update, signal) {
       track.getDisplayHeight(),
       input.computeDuration(),
     ]);
-    const webm = file.type === "video/webm";
+    const webm = file.type === "video/webm" && !compatible;
     const target = Math.floor((37 * 1024 * 1024 * 8) / duration) - 144000;
     const bitrate = Math.max(
       320000,
@@ -40,7 +40,7 @@ export async function encodeMovie(file, update, signal) {
     );
     if (
       !(duration > 0) ||
-      ((bitrate + 128000) * duration) / 8 > file.size * 0.94
+      (!compatible && ((bitrate + 128000) * duration) / 8 > file.size * 0.94)
     )
       return file;
     const output = new Output({
@@ -56,7 +56,7 @@ export async function encodeMovie(file, update, signal) {
       input,
       output,
       showWarnings: false,
-      ...(target < 1300000 ? { audio: { bitrate: 96000 } } : {}),
+      ...(!webm ? {audio:{codec:"aac",bitrate:96000}} : target < 1300000 ? {audio:{bitrate:96000}} : {}),
       video: {
         width: Math.max(2, Math.round((width * scale) / 2) * 2),
         height: Math.max(2, Math.round((height * scale) / 2) * 2),
@@ -75,7 +75,7 @@ export async function encodeMovie(file, update, signal) {
     conversion.onProgress = (progress) => update(Math.round(progress * 100));
     await conversion.execute();
     const buffer = output.target.buffer;
-    if (signal.aborted || !buffer?.byteLength || buffer.byteLength >= file.size)
+    if (signal.aborted || !buffer?.byteLength || (!compatible && buffer.byteLength >= file.size))
       return file;
     const result = new File(
       [buffer],
